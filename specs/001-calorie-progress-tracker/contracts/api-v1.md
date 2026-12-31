@@ -34,12 +34,18 @@ usuario están en español (Perú). No se aceptan IDs de propietario en cuerpos 
 | `POST /api/v1/auth/logout` | Cookie/Access | — | Revoca refresh actual y elimina cookie. |
 | `GET /api/v1/profiles/me` | Sí | — | Perfil actual y metas calculadas o estado incompleto. |
 | `PUT /api/v1/profiles/me` | Sí | Campos definidos en Perfil | Guarda perfil, recalcula TMB/GET/metas y devuelve valores vigentes. |
-| `GET /api/v1/foods?q=...` | Sí | Texto de búsqueda, paginación | Coincidencias con kcal/macros por 100 g comestibles y fuente TPCA. |
-| `GET /api/v1/foods/{food_id}` | Sí | — | Detalle de alimento de referencia. |
-| `GET /api/v1/meals?date=YYYY-MM-DD` | Sí | Fecha local | Comidas, items, cantidades y totales del usuario para ese día. |
-| `POST /api/v1/meals` | Sí | `date`, `category`, `items[{food_id, grams}]` | Crea comida y calcula snapshots/totales. |
-| `PATCH /api/v1/meals/{meal_id}` | Sí | Campos editables | Actualiza solo comida propia y devuelve nuevos totales. |
-| `DELETE /api/v1/meals/{meal_id}` | Sí | — | Elimina comida propia y recalcula proyección. |
+| `GET /api/v1/nutrition/foods?q=...&type=...&group_code=...` | Sí | Búsqueda, filtros y paginación | Catálogo TPCA de alimentos y platos preparados. |
+| `GET /api/v1/nutrition/foods/{food_id}` | Sí | — | Detalle del alimento con macros, micronutrientes y porción de referencia. |
+| `GET /api/v1/nutrition/meals?date=YYYY-MM-DD` | Sí | Fecha local | Comidas, items, cantidades y totales del usuario para ese día. |
+| `POST /api/v1/nutrition/meals` | Sí | `date`, `category`, `items[{food_id, grams}]` | Crea comida y calcula snapshots/totales. |
+| `POST /api/v1/nutrition/meals/from-recipe` | Sí | `recipe_id`, `servings_consumed`, `meal_type`, fecha/hora opcionales | Registra ingredientes y calcula automáticamente los nutrientes consumidos. |
+| `PATCH /api/v1/nutrition/meals/{meal_id}` | Sí | Campos editables | Actualiza solo comida propia y devuelve nuevos totales. |
+| `DELETE /api/v1/nutrition/meals/{meal_id}` | Sí | — | Elimina comida propia y recalcula proyección. |
+| `GET /api/v1/nutrition/recipes` | Sí | — | Recetas base y recetas del usuario autenticado, con totales y porción. |
+| `POST /api/v1/nutrition/recipes` | Sí | Nombre, porciones, notas e ingredientes | Crea receta propia con ingredientes individuales. |
+| `GET /api/v1/nutrition/recipes/{recipe_id}` | Sí | — | Detalle de receta base o propia. |
+| `PATCH /api/v1/nutrition/recipes/{recipe_id}` | Sí | Campos editables | Edita solo recetas propias y recalcula sus nutrientes. |
+| `DELETE /api/v1/nutrition/recipes/{recipe_id}` | Sí | — | Elimina solo recetas propias. |
 | `GET /api/v1/exercises?date=YYYY-MM-DD` | Sí | Fecha local | Sesiones y detalles de fuerza/cardio del usuario. |
 | `POST /api/v1/exercises` | Sí | Tipo, fecha, detalles y kcal estimadas cuando existan | Crea sesión; gasto disponible se incorpora al saldo. |
 | `PATCH /api/v1/exercises/{exercise_id}` | Sí | Campos editables | Actualiza sesión propia y saldo de esa fecha. |

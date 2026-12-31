@@ -78,15 +78,15 @@ class TrainingDashboardTests(TestCase):
 
     def test_dashboard_sums_meals_and_hides_other_users_exercises(self):
         food = FoodReference.objects.create(
-            source_code="TEST-DASHBOARD",
+            code="TEST-DASHBOARD",
             name="Alimento de prueba",
-            category="Prueba",
-            kcal_100g="200.00",
-            protein_100g="10.00",
-            carbohydrate_100g="20.00",
-            fat_100g="5.00",
-            source_edition="Fixture de pruebas",
-            source_reference="Referencia ficticia",
+            group_code="A",
+            group_name="Prueba",
+            calories_kcal="200.00",
+            protein_g="10.00",
+            carbs_g="20.00",
+            fat_g="5.00",
+            source_citation="Fixture de pruebas",
         )
         meal = Meal.objects.create(
             owner=self.owner, date=date(2026, 3, 10), category=Meal.Category.BREAKFAST

@@ -60,15 +60,15 @@ class AssistantContextTests(TestCase):
     def add_today_records(self):
         today = timezone.localdate()
         food = FoodReference.objects.create(
-            source_code="TEST-ASISTENTE",
+            code="TEST-ASISTENTE",
             name="Comida de prueba",
-            category="Prueba",
-            kcal_100g=200,
-            protein_100g=10,
-            carbohydrate_100g=20,
-            fat_100g=5,
-            source_edition="Fixture",
-            source_reference="Dato de prueba",
+            group_code="A",
+            group_name="Prueba",
+            calories_kcal=200,
+            protein_g=10,
+            carbs_g=20,
+            fat_g=5,
+            source_citation="Fixture",
         )
         meal = Meal.objects.create(
             owner=self.owner, date=today, category=Meal.Category.LUNCH

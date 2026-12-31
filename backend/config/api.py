@@ -17,7 +17,9 @@ api = NinjaAPI(
 )
 api.add_router("/auth/", auth_router)
 api.add_router("/profiles/", profile_router)
-api.add_router("/", nutrition_router)
+api.add_router("/nutrition/", nutrition_router)
+# Keep the original routes as aliases for already deployed clients.
+api.add_router("/", nutrition_router, url_name_prefix="nutrition_legacy")
 api.add_router("/", training_router)
 api.add_router("/dashboard/", dashboard_router)
 api.add_router("/", progress_router)

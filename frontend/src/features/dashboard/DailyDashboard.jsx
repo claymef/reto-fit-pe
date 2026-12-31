@@ -43,7 +43,7 @@ export function DailyDashboard() {
     try {
       const [summaryResponse, mealsResponse, exercisesResponse] = await Promise.all([
         api.get('/dashboard/daily', { params: { date } }),
-        api.get('/meals', { params: { date } }),
+        api.get('/nutrition/meals', { params: { date } }),
         api.get('/exercises', { params: { date } }),
       ])
       setSummary(summaryResponse.data)

@@ -12,7 +12,7 @@ export function MealList({ meals, onEdit, onDeleted }) {
     setError('')
     setDeletingId(meal.id)
     try {
-      await api.delete(`/meals/${meal.id}`)
+      await api.delete(`/nutrition/meals/${meal.id}`)
       onDeleted(meal.id)
     } catch (requestError) {
       setError(requestError.response?.data?.error?.message || 'No se pudo eliminar la comida. Inténtalo nuevamente.')
