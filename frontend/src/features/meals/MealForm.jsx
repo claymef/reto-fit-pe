@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Check, X } from 'lucide-react'
 import api from '../../api/client'
+import { BarcodeFoodModal } from './BarcodeFoodModal'
 import { FoodSearch } from '../foods/FoodSearch'
 import { RecipeManager } from './RecipeManager'
 
@@ -9,6 +10,7 @@ const tabs = [
   { id: 'prepared', label: 'Platos peruanos (TPCA)' },
   { id: 'ingredients', label: 'Alimentos individuales' },
   { id: 'recipes', label: 'Mis recetas' },
+  { id: 'packaged', label: 'Escanear / Empaquetado' },
 ]
 const numberFormat = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 1 })
 
@@ -78,6 +80,38 @@ export function MealForm({ initialMeal = null, onSaved, onCancel }) {
     }
   }
 
+  async function registerPackagedFood(food, grams) {
+    setError('')
+    if (!Number.isFinite(Number(grams)) || Number(grams) <= 0) {
+      setError('Indica una cantidad mayor a cero gramos o mililitros.')
+      return
+    }
+    const nextItems = [
+      ...items,
+      { food, food_id: food.id, grams: String(grams) },
+    ]
+    const payload = {
+      date,
+      category,
+      items: nextItems.map((item) => ({
+        food_id: item.food_id,
+        grams: Number(item.grams),
+      })),
+    }
+    setIsSaving(true)
+    try {
+      const { data } = initialMeal
+        ? await api.patch(`/nutrition/meals/${initialMeal.id}`, payload)
+        : await api.post('/nutrition/meals', payload)
+      onSaved(data)
+    } catch (requestError) {
+      setError(requestError.response?.data?.error?.message || 'No se pudo registrar el producto como comida.')
+      throw requestError
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
   async function handleSubmit(event) {
     event?.preventDefault()
     setError('')
@@ -137,6 +171,12 @@ export function MealForm({ initialMeal = null, onSaved, onCancel }) {
       {tab === 'prepared' && <FoodSearch onSelect={addFood} type="prepared" />}
       {tab === 'ingredients' && <FoodSearch onSelect={addFood} type="ingredient" />}
       {tab === 'recipes' && <RecipeManager onRegister={registerRecipe} isRegistering={isSaving} />}
+      {tab === 'packaged' && (
+        <BarcodeFoodModal
+          onAddFood={addFood}
+          onRegisterFoodNow={registerPackagedFood}
+        />
+      )}
 
       {items.length > 0 && tab !== 'recipes' && (
         <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-100">

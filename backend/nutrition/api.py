@@ -3,6 +3,8 @@ from decimal import Decimal
 from typing import Literal
 
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError
+from django.db.models.deletion import ProtectedError
 from django.db.models import Q
 from django.http import HttpRequest, JsonResponse
 from django.shortcuts import get_object_or_404
@@ -18,8 +20,11 @@ from nutrition.models import (
 from nutrition.services import (
     create_meal,
     create_meal_from_recipe,
+    create_custom_food,
     create_recipe,
+    lookup_food_by_barcode,
     serialize_recipe_totals,
+    update_custom_food,
     update_meal,
     update_recipe,
 )
@@ -74,42 +79,92 @@ class MealFromRecipeIn(Schema):
     eaten_at: datetime | None = None
 
 
+class CustomFoodCreateIn(Schema):
+    name: str = Field(..., min_length=1, max_length=200)
+    barcode: str | None = Field(None, max_length=32)
+    brand: str = Field("", max_length=120)
+    input_mode: Literal["per_100g", "per_serving"]
+    source_type: Literal["OPEN_FOOD_FACTS", "USER_CUSTOM"] = "USER_CUSTOM"
+    serving_grams: Decimal | None = Field(None, gt=0, le=99999.99)
+    default_portion_grams: Decimal = Field(
+        Decimal("100"), gt=0, le=99999.99
+    )
+    default_portion_label: str = Field("", max_length=120)
+    calories_kcal: Decimal = Field(..., ge=0)
+    protein_g: Decimal = Field(..., ge=0)
+    fat_g: Decimal = Field(..., ge=0)
+    carbs_g: Decimal = Field(..., ge=0)
+    sugars_g: Decimal | None = Field(None, ge=0)
+    fiber_g: Decimal | None = Field(None, ge=0)
+    sodium_mg: Decimal | None = Field(None, ge=0)
+
+
+class CustomFoodPatchIn(Schema):
+    name: str | None = Field(None, min_length=1, max_length=200)
+    barcode: str | None = Field(None, max_length=32)
+    brand: str | None = Field(None, max_length=120)
+    input_mode: Literal["per_100g", "per_serving"] | None = None
+    source_type: Literal["OPEN_FOOD_FACTS", "USER_CUSTOM"] | None = None
+    serving_grams: Decimal | None = Field(None, gt=0, le=99999.99)
+    default_portion_grams: Decimal | None = Field(None, gt=0, le=99999.99)
+    default_portion_label: str | None = Field(None, max_length=120)
+    calories_kcal: Decimal | None = Field(None, ge=0)
+    protein_g: Decimal | None = Field(None, ge=0)
+    fat_g: Decimal | None = Field(None, ge=0)
+    carbs_g: Decimal | None = Field(None, ge=0)
+    sugars_g: Decimal | None = Field(None, ge=0)
+    fiber_g: Decimal | None = Field(None, ge=0)
+    sodium_mg: Decimal | None = Field(None, ge=0)
+
+
 def _number(value):
     return float(value) if value is not None else None
 
 
-def _food_payload(food):
+def _food_payload(food, owner=None):
+    if isinstance(food, dict):
+        get = lambda key, default=None: food.get(key, default)
+    else:
+        get = lambda key, default=None: getattr(food, key, default)
+    code = get("code")
+    source_type = get("source_type")
+    created_by_id = get("created_by_id")
     return {
-        "id": food.id,
-        "code": food.code,
-        "name": food.name,
-        "group_code": food.group_code,
-        "group_name": food.group_name,
-        "is_prepared_dish": food.is_prepared_dish,
-        "dish_category": food.dish_category,
-        "calories_kcal": _number(food.calories_kcal),
-        "protein_g": _number(food.protein_g),
-        "fat_g": _number(food.fat_g),
-        "carbs_g": _number(food.carbs_g),
-        "fiber_g": _number(food.fiber_g),
-        "iron_mg": _number(food.iron_mg),
-        "calcium_mg": _number(food.calcium_mg),
-        "sodium_mg": _number(food.sodium_mg),
-        "potassium_mg": _number(food.potassium_mg),
-        "vitamin_c_mg": _number(food.vitamin_c_mg),
-        "vitamin_a_ug": _number(food.vitamin_a_ug),
-        "default_portion_grams": _number(food.default_portion_grams),
-        "default_portion_label": food.default_portion_label,
-        "source_citation": food.source_citation,
+        "id": get("id"),
+        "code": code,
+        "barcode": get("barcode"),
+        "brand": get("brand"),
+        "source_type": source_type,
+        "can_edit": bool(owner and created_by_id == owner.id),
+        "name": get("name"),
+        "group_code": get("group_code"),
+        "group_name": get("group_name"),
+        "is_prepared_dish": get("is_prepared_dish"),
+        "dish_category": get("dish_category"),
+        "calories_kcal": _number(get("calories_kcal")),
+        "protein_g": _number(get("protein_g")),
+        "fat_g": _number(get("fat_g")),
+        "carbs_g": _number(get("carbs_g")),
+        "sugars_g": _number(get("sugars_g")),
+        "fiber_g": _number(get("fiber_g")),
+        "iron_mg": _number(get("iron_mg")),
+        "calcium_mg": _number(get("calcium_mg")),
+        "sodium_mg": _number(get("sodium_mg")),
+        "potassium_mg": _number(get("potassium_mg")),
+        "vitamin_c_mg": _number(get("vitamin_c_mg")),
+        "vitamin_a_ug": _number(get("vitamin_a_ug")),
+        "default_portion_grams": _number(get("default_portion_grams")),
+        "default_portion_label": get("default_portion_label"),
+        "source_citation": get("source_citation", source_type),
         # Kept for clients that consume the original food payload shape.
-        "source_code": food.code,
-        "category": food.group_name,
-        "kcal_100g": _number(food.calories_kcal),
-        "protein_100g": _number(food.protein_g),
-        "carbohydrate_100g": _number(food.carbs_g),
-        "fat_100g": _number(food.fat_g),
-        "source_edition": food.source_citation,
-        "source_reference": food.code,
+        "source_code": code,
+        "category": get("group_name"),
+        "kcal_100g": _number(get("calories_kcal")),
+        "protein_100g": _number(get("protein_g")),
+        "carbohydrate_100g": _number(get("carbs_g")),
+        "fat_100g": _number(get("fat_g")),
+        "source_edition": get("source_citation", source_type),
+        "source_reference": code,
     }
 
 
@@ -177,11 +232,58 @@ def _validation_response(exc):
     )
 
 
+def _custom_food_data(payload, food=None):
+    changes = payload.model_dump(exclude_unset=True)
+    for field in (
+        "name",
+        "brand",
+        "input_mode",
+        "source_type",
+        "default_portion_grams",
+        "default_portion_label",
+    ):
+        if changes.get(field) is None:
+            changes.pop(field, None)
+    if food is None:
+        return changes
+    current = {
+        "name": food.name,
+        "barcode": food.barcode,
+        "brand": food.brand,
+        "input_mode": "per_100g",
+        "source_type": food.source_type,
+        "serving_grams": None,
+        "default_portion_grams": food.default_portion_grams,
+        "default_portion_label": food.default_portion_label,
+        "calories_kcal": food.calories_kcal,
+        "protein_g": food.protein_g,
+        "fat_g": food.fat_g,
+        "carbs_g": food.carbs_g,
+        "sugars_g": food.sugars_g,
+        "fiber_g": food.fiber_g,
+        "sodium_mg": food.sodium_mg,
+    }
+    current.update(changes)
+    return current
+
+
+def _custom_conflict_response():
+    return JsonResponse(
+        {
+            "error": {
+                "code": "producto_duplicado",
+                "message": "Ya existe un producto propio con ese código de barras.",
+            }
+        },
+        status=409,
+    )
+
+
 @router.get("/foods")
 def search_foods(
     request: HttpRequest,
     q: str = "",
-    type: Literal["ingredient", "prepared"] | None = None,
+    type: Literal["ingredient", "prepared", "packaged"] | None = None,
     group_code: str | None = None,
     dish_category: Literal["ENTRADAS", "SEGUNDOS"] | None = None,
     limit: int = 20,
@@ -189,14 +291,29 @@ def search_foods(
 ):
     limit = min(max(limit, 1), 50)
     offset = max(offset, 0)
-    foods = FoodReference.objects.all()
+    foods = FoodReference.objects.filter(
+        Q(created_by__isnull=True) | Q(created_by=request.auth)
+    )
     normalized_query = normalize_food_name(q)
     if normalized_query:
         foods = foods.filter(search_name__icontains=normalized_query)
     if type == "ingredient":
-        foods = foods.filter(is_prepared_dish=False)
+        foods = foods.filter(
+            is_prepared_dish=False,
+            source_type=FoodReference.SourceType.TPCA,
+        )
     elif type == "prepared":
-        foods = foods.filter(is_prepared_dish=True)
+        foods = foods.filter(
+            is_prepared_dish=True,
+            source_type=FoodReference.SourceType.TPCA,
+        )
+    elif type == "packaged":
+        foods = foods.filter(
+            source_type__in=(
+                FoodReference.SourceType.OPEN_FOOD_FACTS,
+                FoodReference.SourceType.USER_CUSTOM,
+            )
+        )
     if group_code:
         foods = foods.filter(group_code__iexact=group_code.strip())
     if dish_category:
@@ -204,7 +321,7 @@ def search_foods(
     total = foods.count()
     results = foods[offset : offset + limit]
     return {
-        "results": [_food_payload(food) for food in results],
+        "results": [_food_payload(food, request.auth) for food in results],
         "count": total,
         "limit": limit,
         "offset": offset,
@@ -212,10 +329,81 @@ def search_foods(
     }
 
 
+@router.get("/foods/barcode/{barcode}")
+def get_food_by_barcode(request: HttpRequest, barcode: str):
+    try:
+        result = lookup_food_by_barcode(request.auth, barcode)
+    except ValidationError as exc:
+        return _validation_response(exc)
+    if result["status"] == "found_local":
+        result["food"] = _food_payload(result["food"], request.auth)
+    elif result["status"] == "found_external":
+        result["food"] = _food_payload(result["food"], request.auth)
+    return result
+
+
+@router.post("/foods/custom")
+def post_custom_food(request: HttpRequest, payload: CustomFoodCreateIn):
+    try:
+        food = create_custom_food(
+            request.auth, payload.model_dump()
+        )
+    except ValidationError as exc:
+        return _validation_response(exc)
+    except IntegrityError:
+        return _custom_conflict_response()
+    return JsonResponse(_food_payload(food, request.auth), status=201)
+
+
+@router.patch("/foods/custom/{food_id}")
+def patch_custom_food(
+    request: HttpRequest, food_id: int, payload: CustomFoodPatchIn
+):
+    food = get_object_or_404(
+        FoodReference.objects.filter(created_by=request.auth), pk=food_id
+    )
+    try:
+        food = update_custom_food(
+            food,
+            request.auth,
+            _custom_food_data(payload, food),
+        )
+    except ValidationError as exc:
+        return _validation_response(exc)
+    except IntegrityError:
+        return _custom_conflict_response()
+    return _food_payload(food, request.auth)
+
+
+@router.delete("/foods/custom/{food_id}")
+def delete_custom_food(request: HttpRequest, food_id: int):
+    food = get_object_or_404(
+        FoodReference.objects.filter(created_by=request.auth), pk=food_id
+    )
+    try:
+        food.delete()
+    except ProtectedError:
+        return JsonResponse(
+            {
+                "error": {
+                    "code": "producto_en_uso",
+                    "message": "No se puede eliminar porque el producto ya está en comidas o recetas.",
+                }
+            },
+            status=409,
+        )
+    return JsonResponse({"message": "El producto se eliminó."})
+
+
 @router.get("/foods/{food_id}")
 def get_food(request: HttpRequest, food_id: int):
-    food = get_object_or_404(FoodReference, id=food_id)
-    return _food_payload(food)
+        food = get_object_or_404(
+            FoodReference.objects.filter(
+                Q(created_by__isnull=True) | Q(created_by=request.auth)
+            ),
+            id=food_id,
+        )
+        return _food_payload(food, request.auth)
 
 
 @router.get("/meals")

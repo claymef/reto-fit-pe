@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.db.models import Q
 
 
 def normalize_food_name(value):
@@ -18,11 +19,30 @@ def normalize_food_name(value):
 
 
 class FoodReference(models.Model):
+    class SourceType(models.TextChoices):
+        TPCA = "TPCA", "TPCA"
+        OPEN_FOOD_FACTS = "OPEN_FOOD_FACTS", "Open Food Facts"
+        USER_CUSTOM = "USER_CUSTOM", "Personalizado"
+
     class DishCategory(models.TextChoices):
         STARTERS = "ENTRADAS", "Entradas"
         MAIN_COURSES = "SEGUNDOS", "Segundos"
 
     code = models.CharField(max_length=40, unique=True)
+    barcode = models.CharField(
+        max_length=32, null=True, blank=True, db_index=True
+    )
+    brand = models.CharField(max_length=120, blank=True, default="")
+    source_type = models.CharField(
+        max_length=20, choices=SourceType.choices, default=SourceType.TPCA
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="custom_foods",
+        null=True,
+        blank=True,
+    )
     name = models.CharField(max_length=200)
     search_name = models.CharField(max_length=200, db_index=True, editable=False)
     group_code = models.CharField(max_length=2, blank=True, default="", db_index=True)
@@ -50,6 +70,10 @@ class FoodReference(models.Model):
         max_digits=9, decimal_places=3, null=True, blank=True,
         validators=[MinValueValidator(Decimal("0"))],
     )
+    sugars_g = models.DecimalField(
+        max_digits=9, decimal_places=3, null=True, blank=True,
+        validators=[MinValueValidator(Decimal("0"))],
+    )
     fiber_g = models.DecimalField(
         max_digits=9, decimal_places=3, null=True, blank=True,
         validators=[MinValueValidator(Decimal("0"))],
@@ -70,6 +94,17 @@ class FoodReference(models.Model):
 
     class Meta:
         ordering = ["name", "code"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["created_by", "barcode"],
+                condition=(
+                    Q(created_by__isnull=False)
+                    & Q(barcode__isnull=False)
+                    & ~Q(barcode="")
+                ),
+                name="nutrition_food_user_barcode_uniq",
+            )
+        ]
 
     def __str__(self):
         return self.name

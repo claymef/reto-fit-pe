@@ -1,4 +1,6 @@
 from datetime import date, datetime
+import json
+from unittest.mock import MagicMock, patch
 
 from django.test import TestCase
 from ninja_jwt.tokens import RefreshToken
@@ -113,6 +115,188 @@ class NutritionApiTests(TestCase):
         response = self.client.get("/api/v1/nutrition/foods?type=ingredient")
         self.assertEqual(response.status_code, 200, response.content)
         self.assertFalse(any(row["is_prepared_dish"] for row in response.json()["results"]))
+
+    def custom_food_payload(self, **overrides):
+        return {
+            "name": "Barra de cereal",
+            "barcode": "7501234567890",
+            "brand": "Marca de prueba",
+            "input_mode": "per_100g",
+            "source_type": "USER_CUSTOM",
+            "default_portion_grams": 38,
+            "default_portion_label": "1 paquete (38 g)",
+            "calories_kcal": 400,
+            "protein_g": 8,
+            "fat_g": 10,
+            "carbs_g": 70,
+            "sugars_g": 25,
+            "fiber_g": 5,
+            "sodium_mg": 180,
+            **overrides,
+        }
+
+    def post_custom_food(self, payload=None):
+        return self.client.post(
+            "/api/v1/nutrition/foods/custom",
+            data=payload or self.custom_food_payload(),
+            content_type="application/json",
+        )
+
+    def test_custom_food_per_serving_is_normalized_and_stored_for_owner(self):
+        response = self.post_custom_food(
+            self.custom_food_payload(
+                input_mode="per_serving",
+                serving_grams=30,
+                default_portion_label="1 paquete (30 g)",
+                calories_kcal=120,
+                protein_g=3,
+                fat_g=4.5,
+                carbs_g=15,
+                sugars_g=6,
+                fiber_g=3,
+                sodium_mg=90,
+            )
+        )
+
+        self.assertEqual(response.status_code, 201, response.content)
+        food_id = response.json()["id"]
+        self.assertEqual(response.json()["calories_kcal"], 400)
+        self.assertEqual(response.json()["protein_g"], 10)
+        self.assertEqual(response.json()["fat_g"], 15)
+        self.assertEqual(response.json()["carbs_g"], 50)
+        self.assertEqual(response.json()["sugars_g"], 20)
+        self.assertEqual(response.json()["fiber_g"], 10)
+        self.assertEqual(response.json()["sodium_mg"], 300)
+        self.assertEqual(response.json()["default_portion_grams"], 30)
+        self.assertEqual(FoodReference.objects.get(pk=food_id).created_by, self.owner)
+        self.assertTrue(response.json()["can_edit"])
+
+        result = self.client.get("/api/v1/nutrition/foods?type=packaged")
+        self.assertEqual(result.status_code, 200, result.content)
+        self.assertEqual([item["id"] for item in result.json()["results"]], [food_id])
+
+        self.client.defaults["HTTP_AUTHORIZATION"] = (
+            f"Bearer {RefreshToken.for_user(self.other_owner).access_token}"
+        )
+        other_result = self.client.get("/api/v1/nutrition/foods?type=packaged")
+        self.assertEqual(other_result.json()["count"], 0)
+        self.assertEqual(
+            self.client.get(f"/api/v1/nutrition/foods/{food_id}").status_code,
+            404,
+        )
+
+    def test_custom_food_barcode_is_unique_per_user_and_crud_is_owner_scoped(self):
+        created = self.post_custom_food()
+        self.assertEqual(created.status_code, 201, created.content)
+        food_id = created.json()["id"]
+
+        duplicate = self.post_custom_food()
+        self.assertEqual(duplicate.status_code, 400)
+        updated = self.client.patch(
+            f"/api/v1/nutrition/foods/custom/{food_id}",
+            data={"name": "Barra corregida", "calories_kcal": 410},
+            content_type="application/json",
+        )
+        self.assertEqual(updated.status_code, 200, updated.content)
+        self.assertEqual(updated.json()["name"], "Barra corregida")
+        self.assertEqual(updated.json()["calories_kcal"], 410)
+
+        self.client.defaults["HTTP_AUTHORIZATION"] = (
+            f"Bearer {RefreshToken.for_user(self.other_owner).access_token}"
+        )
+        other_create = self.post_custom_food()
+        self.assertEqual(other_create.status_code, 201, other_create.content)
+        self.assertNotEqual(other_create.json()["id"], food_id)
+        self.assertEqual(
+            self.client.patch(
+                f"/api/v1/nutrition/foods/custom/{food_id}",
+                data={"name": "No autorizado"},
+                content_type="application/json",
+            ).status_code,
+            404,
+        )
+        hidden_food = self.client.post(
+            "/api/v1/nutrition/meals",
+            data={
+                "date": "2026-03-10",
+                "category": "Almuerzo",
+                "items": [{"food_id": food_id, "grams": 38}],
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(hidden_food.status_code, 400)
+        self.client.defaults["HTTP_AUTHORIZATION"] = (
+            f"Bearer {RefreshToken.for_user(self.owner).access_token}"
+        )
+        self.assertEqual(
+            self.client.delete(
+                f"/api/v1/nutrition/foods/custom/{food_id}"
+            ).status_code,
+            200,
+        )
+
+    @patch("nutrition.services.urlopen")
+    def test_barcode_lookup_normalizes_open_food_facts_and_prefer_local_food(self, urlopen):
+        product_response = {
+            "status": 1,
+            "product": {
+                "product_name": "Bebida de prueba",
+                "brands": "Marca OFF",
+                "serving_quantity": "250",
+                "serving_size": "1 vaso (250 ml)",
+                "nutriments": {
+                    "energy-kcal_100g": 42,
+                    "proteins_100g": 1.2,
+                    "fat_100g": 0.5,
+                    "carbohydrates_100g": 8.4,
+                    "sugars_100g": 7.8,
+                    "fiber_100g": 0.3,
+                    "sodium_100g": 0.04,
+                },
+            },
+        }
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps(product_response).encode()
+        urlopen.return_value = response
+
+        external = self.client.get(
+            "/api/v1/nutrition/foods/barcode/7501234567890"
+        )
+        self.assertEqual(external.status_code, 200, external.content)
+        self.assertEqual(external.json()["status"], "found_external")
+        self.assertEqual(external.json()["food"]["name"], "Bebida de prueba")
+        self.assertEqual(external.json()["food"]["sodium_mg"], 40)
+        self.assertEqual(external.json()["food"]["default_portion_grams"], 250)
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.get_header("User-agent"), "RetoFitPE/1.0")
+        self.assertEqual(urlopen.call_args.kwargs["timeout"], 8)
+
+        local = self.post_custom_food(
+            self.custom_food_payload(barcode="7501234567890")
+        )
+        self.assertEqual(local.status_code, 201, local.content)
+        found_local = self.client.get(
+            "/api/v1/nutrition/foods/barcode/7501234567890"
+        )
+        self.assertEqual(found_local.json()["status"], "found_local")
+        self.assertEqual(found_local.json()["food"]["id"], local.json()["id"])
+        self.assertEqual(urlopen.call_count, 1)
+
+    @patch("nutrition.services.urlopen", side_effect=OSError("offline"))
+    def test_barcode_lookup_validates_digits_and_returns_manual_fallback(self, urlopen):
+        invalid = self.client.get("/api/v1/nutrition/foods/barcode/1234567")
+        self.assertEqual(invalid.status_code, 400)
+
+        fallback = self.client.get(
+            "/api/v1/nutrition/foods/barcode/750-1234-5678"
+        )
+        self.assertEqual(fallback.status_code, 200, fallback.content)
+        self.assertEqual(
+            fallback.json(),
+            {"status": "not_found", "barcode": "75012345678"},
+        )
+        self.assertEqual(urlopen.call_count, 1)
 
     def test_recipe_crud_exposes_system_and_own_recipes_only(self):
         base_recipe = DishRecipe.objects.create(user=None, name="Base", servings=2)
