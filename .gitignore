@@ -1,0 +1,33 @@
+# Secretos locales
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+
+# Datos nutricionales locales no destinados a publicación
+/backend/core/data/alimentos_pe.json
+
+# Node.js
+node_modules/
+frontend/dist/
+coverage/
+npm-debug.log*
+
+# Archivos temporales del editor y del sistema
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+.vscode/
+.idea/

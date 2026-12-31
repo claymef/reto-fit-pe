@@ -1,0 +1,72 @@
+import axios from 'axios'
+
+const api = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1',
+  withCredentials: true,
+  headers: { 'Content-Type': 'application/json' },
+})
+
+let accessToken = null
+let refreshRequest = null
+
+export function setAccessToken(token) {
+  accessToken = token
+}
+
+function readCookie(name) {
+  const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`))
+  return match ? decodeURIComponent(match[1]) : null
+}
+
+export async function csrfHeader() {
+  let token = readCookie('csrftoken')
+  if (!token) {
+    const response = await api.get('/auth/csrf')
+    token = response.data.csrf_token || readCookie('csrftoken')
+  }
+  if (!token) {
+    throw new Error('No se pudo preparar la protección de seguridad. Recarga la página e inténtalo nuevamente.')
+  }
+  return { 'X-CSRFToken': token }
+}
+
+api.interceptors.request.use((config) => {
+  if (accessToken) {
+    config.headers.Authorization = `Bearer ${accessToken}`
+  }
+  return config
+})
+
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const originalRequest = error.config
+    const status = error.response?.status
+    const url = originalRequest?.url || ''
+    const isAuthRequest = /\/auth\/(login|register|refresh|csrf)/.test(url)
+
+    if (status !== 401 || !originalRequest || originalRequest._retried || isAuthRequest) {
+      return Promise.reject(error)
+    }
+
+    originalRequest._retried = true
+    try {
+      refreshRequest ??= csrfHeader()
+        .then((headers) => api.post('/auth/refresh', {}, { headers }))
+        .then((response) => response.data.access_token)
+        .finally(() => {
+          refreshRequest = null
+        })
+      const newToken = await refreshRequest
+      setAccessToken(newToken)
+      originalRequest.headers.Authorization = `Bearer ${newToken}`
+      return api(originalRequest)
+    } catch (refreshError) {
+      setAccessToken(null)
+      window.dispatchEvent(new Event('retofit:session-expired'))
+      return Promise.reject(refreshError)
+    }
+  },
+)
+
+export default api

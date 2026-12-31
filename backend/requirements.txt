@@ -1,0 +1,7 @@
+Django>=5.2,<5.3
+django-ninja>=1.4,<2
+django-ninja-jwt>=5.3,<6
+django-cors-headers>=4.7,<5
+psycopg2-binary>=2.9.9,<3
+python-dotenv>=1,<2
+google-genai>=1,<2
