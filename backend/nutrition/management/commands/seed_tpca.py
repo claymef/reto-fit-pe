@@ -1,12 +1,20 @@
 import json
 from collections import defaultdict
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
+from time import perf_counter
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import DecimalField
+from django.utils import timezone
 
-from nutrition.models import DishIngredient, DishRecipe, FoodReference
+from nutrition.models import (
+    DishIngredient,
+    DishRecipe,
+    FoodReference,
+    normalize_food_name,
+)
 
 CATALOG_PATH = (
     Path(__file__).resolve().parents[2]
@@ -170,27 +178,114 @@ def _load_catalog(source):
         raise CommandError(
             "El catálogo debe incluir 928 alimentos, 942 preparaciones y sus grupos."
         )
-    return foods, preparations
+    return foods, preparations, groups
 
 
-@transaction.atomic
-def _upsert_catalog(foods, preparations, groups):
-    count = 0
+def _food_record(row, *, prepared, groups, nutrients=None):
+    if row["grupo_codigo"] not in groups:
+        raise CommandError(f"Grupo no reconocido para el código {row['codigo']}.")
+    values = _food_values(
+        row,
+        is_prepared_dish=prepared,
+        nutrients=nutrients if nutrients is not None else _mapped_nutrients(row["nutrientes"]),
+    )
+    values["group_name"] = groups[row["grupo_codigo"]]
+    food = FoodReference(
+        code=row["codigo"],
+        search_name=normalize_food_name(values["name"]),
+        **values,
+    )
+    for field in FoodReference._meta.concrete_fields:
+        if isinstance(field, DecimalField):
+            value = getattr(food, field.name)
+            if value is not None:
+                quantum = Decimal(1).scaleb(-field.decimal_places)
+                setattr(
+                    food,
+                    field.name,
+                    value.quantize(quantum, rounding=ROUND_HALF_UP),
+                )
+    return food
+
+
+FOOD_UPDATE_FIELDS = [
+    "name",
+    "search_name",
+    "group_code",
+    "group_name",
+    "is_prepared_dish",
+    "dish_category",
+    "calories_kcal",
+    "protein_g",
+    "fat_g",
+    "carbs_g",
+    "fiber_g",
+    "iron_mg",
+    "calcium_mg",
+    "sodium_mg",
+    "potassium_mg",
+    "vitamin_c_mg",
+    "vitamin_a_ug",
+    "default_portion_grams",
+    "default_portion_label",
+    "source_citation",
+]
+
+
+def _store_foods(rows, *, prepared, groups, existing_by_code, batch_size=250):
+    new_foods = []
+    changed_foods = []
+    for row, nutrients in rows:
+        candidate = _food_record(
+            row,
+            prepared=prepared,
+            groups=groups,
+            nutrients=nutrients,
+        )
+        current = existing_by_code.get(candidate.code)
+        if current is None:
+            new_foods.append(candidate)
+            continue
+        changed = False
+        for field in FOOD_UPDATE_FIELDS:
+            value = getattr(candidate, field)
+            if getattr(current, field) != value:
+                setattr(current, field, value)
+                changed = True
+        if changed:
+            changed_foods.append(current)
+
+    if new_foods:
+        created = FoodReference.objects.bulk_create(
+            new_foods, batch_size=batch_size
+        )
+        for food in created:
+            existing_by_code[food.code] = food
+    if changed_foods:
+        FoodReference.objects.bulk_update(
+            changed_foods,
+            fields=FOOD_UPDATE_FIELDS,
+            batch_size=batch_size,
+        )
+        for food in changed_foods:
+            existing_by_code[food.code] = food
+    return len(new_foods), len(changed_foods)
+
+
+def _ingredient_food_rows(foods, groups):
+    ingredient_rows = []
     for row in foods:
         if row["grupo_codigo"] not in groups:
             raise CommandError(f"Grupo no reconocido para el código {row['codigo']}.")
-        values = _food_values(
-            row,
-            is_prepared_dish=False,
-            nutrients=_mapped_nutrients(row["nutrientes"]),
-        )
-        values["group_name"] = groups[row["grupo_codigo"]]
-        FoodReference.objects.update_or_create(code=row["codigo"], defaults=values)
-        count += 1
+        ingredient_rows.append((row, _mapped_nutrients(row["nutrientes"])))
+    return ingredient_rows
 
+
+def _prepared_food_rows(preparations, groups):
     grouped = defaultdict(list)
     for row in preparations:
         grouped[row["codigo"]].append(row)
+    prepared_rows = []
     for code, rows in grouped.items():
         first = rows[0]
         category = first.get("categoria")
@@ -200,57 +295,182 @@ def _upsert_catalog(foods, preparations, groups):
             raise CommandError(f"Categoría inconsistente en la preparación {code}.")
         if first["grupo_codigo"] not in groups:
             raise CommandError(f"Grupo no reconocido para el código {code}.")
-        values = _food_values(
-            first,
-            is_prepared_dish=True,
-            nutrients=_average_nutrients(rows),
-        )
-        values["group_name"] = groups[first["grupo_codigo"]]
-        FoodReference.objects.update_or_create(code=code, defaults=values)
-        count += 1
+        prepared_rows.append((first, _average_nutrients(rows)))
+    return prepared_rows
 
-    foods_by_code = FoodReference.objects.in_bulk(
-        [code for _, _, ingredients in EXAMPLE_RECIPES for code in ingredients],
-        field_name="code",
+
+def _upsert_base_recipes(existing_by_code, batch_size=250):
+    recipe_names = [name for name, _, _ in EXAMPLE_RECIPES]
+    stored_recipes = list(
+        DishRecipe.objects.filter(user__isnull=True, name__in=recipe_names).order_by("id")
     )
-    for name, notes, ingredients in EXAMPLE_RECIPES:
-        missing_codes = set(ingredients) - foods_by_code.keys()
-        if missing_codes:
-            raise CommandError(
-                f"Faltan códigos de alimentos para la receta {name}: "
-                f"{', '.join(sorted(missing_codes))}."
+    recipes_by_name = {}
+    duplicate_recipe_ids = []
+    for recipe in stored_recipes:
+        if recipe.name in recipes_by_name:
+            duplicate_recipe_ids.append(recipe.pk)
+        else:
+            recipes_by_name[recipe.name] = recipe
+    if duplicate_recipe_ids:
+        DishRecipe.objects.filter(pk__in=duplicate_recipe_ids).delete()
+
+    new_recipes = []
+    changed_recipes = []
+    for name, notes, _ in EXAMPLE_RECIPES:
+        recipe = recipes_by_name.get(name)
+        if recipe is None:
+            recipe = DishRecipe(
+                user=None,
+                name=name,
+                servings=Decimal("1"),
+                notes=notes,
             )
-        recipe, _ = DishRecipe.objects.update_or_create(
-            user=None,
-            name=name,
-            defaults={"servings": Decimal("1"), "notes": notes},
+            new_recipes.append(recipe)
+            recipes_by_name[name] = recipe
+            continue
+        if recipe.servings != Decimal("1") or recipe.notes != notes:
+            recipe.servings = Decimal("1")
+            recipe.notes = notes
+            recipe.updated_at = timezone.now()
+            changed_recipes.append(recipe)
+
+    if new_recipes:
+        DishRecipe.objects.bulk_create(new_recipes, batch_size=batch_size)
+    if changed_recipes:
+        DishRecipe.objects.bulk_update(
+            changed_recipes,
+            fields=["servings", "notes", "updated_at"],
+            batch_size=batch_size,
         )
-        recipe.ingredients.all().delete()
-        DishIngredient.objects.bulk_create(
-            [
-                DishIngredient(
-                    recipe=recipe,
-                    food=foods_by_code[code],
-                    grams=Decimal(grams),
+
+    missing_codes = {
+        code
+        for _, _, ingredients in EXAMPLE_RECIPES
+        for code in ingredients
+        if code not in existing_by_code
+    }
+    if missing_codes:
+        raise CommandError(
+            "Faltan códigos de alimentos para las recetas base: "
+            f"{', '.join(sorted(missing_codes))}."
+        )
+
+    recipe_ids = [
+        recipe.pk for recipe in recipes_by_name.values() if recipe.pk is not None
+    ]
+    existing_ingredients = list(
+        DishIngredient.objects.filter(recipe_id__in=recipe_ids)
+        .select_related("recipe", "food")
+        .order_by("id")
+    )
+    ingredients_by_recipe = defaultdict(dict)
+    stale_ids = []
+    for ingredient in existing_ingredients:
+        recipe_ingredients = ingredients_by_recipe[ingredient.recipe.name]
+        code = ingredient.food.code
+        if code in recipe_ingredients:
+            stale_ids.append(ingredient.pk)
+        else:
+            recipe_ingredients[code] = ingredient
+
+    new_ingredients = []
+    changed_ingredients = []
+    keep_ids = set()
+    for name, _, ingredients in EXAMPLE_RECIPES:
+        recipe = recipes_by_name[name]
+        current_ingredients = ingredients_by_recipe[name]
+        for code, grams in ingredients.items():
+            food = existing_by_code[code]
+            amount = Decimal(grams)
+            current = current_ingredients.get(code)
+            if current is None:
+                new_ingredients.append(
+                    DishIngredient(recipe=recipe, food=food, grams=amount)
                 )
-                for code, grams in ingredients.items()
-            ]
+                continue
+            keep_ids.add(current.pk)
+            if current.food_id != food.pk or current.grams != amount:
+                current.food = food
+                current.grams = amount
+                changed_ingredients.append(current)
+    stale_ids.extend(
+        ingredient.pk
+        for recipe_name, current_ingredients in ingredients_by_recipe.items()
+        for code, ingredient in current_ingredients.items()
+        if ingredient.pk not in keep_ids
+    )
+    if stale_ids:
+        DishIngredient.objects.filter(pk__in=set(stale_ids)).delete()
+    if new_ingredients:
+        DishIngredient.objects.bulk_create(
+            new_ingredients, batch_size=batch_size
         )
-    return count, len(grouped)
+    if changed_ingredients:
+        DishIngredient.objects.bulk_update(
+            changed_ingredients,
+            fields=["food", "grams"],
+            batch_size=batch_size,
+        )
+    return len(recipes_by_name)
+
+
+@transaction.atomic
+def _upsert_catalog(foods, preparations, groups, progress):
+    existing_by_code = FoodReference.objects.in_bulk(field_name="code")
+    ingredient_rows = _ingredient_food_rows(foods, groups)
+    food_new, food_changed = _store_foods(
+        ingredient_rows,
+        prepared=False,
+        groups=groups,
+        existing_by_code=existing_by_code,
+    )
+    progress(
+        f"Alimentos: {len(foods)} procesados "
+        f"({food_new} nuevos, {food_changed} actualizados)."
+    )
+
+    prepared_rows = _prepared_food_rows(preparations, groups)
+    dish_new, dish_changed = _store_foods(
+        prepared_rows,
+        prepared=True,
+        groups=groups,
+        existing_by_code=existing_by_code,
+    )
+    progress(
+        f"Preparaciones consolidadas: {len(prepared_rows)} platos "
+        f"({dish_new} nuevos, {dish_changed} actualizados)."
+    )
+
+    recipe_count = _upsert_base_recipes(existing_by_code)
+    progress(f"Recetas base: {recipe_count} sincronizadas.")
+    return len(prepared_rows)
 
 
 class Command(BaseCommand):
     help = "Carga o actualiza el catálogo TPCA INS/CENAN y recetas base."
 
+    def _progress(self, message):
+        self.stdout.write(message, ending="\n")
+        self.stdout.flush()
+
     def handle(self, *args, **options):
-        foods, preparations = _load_catalog(CATALOG_PATH)
-        groups = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))["metadata"]["grupos"]
-        loaded, unique_dishes = _upsert_catalog(foods, preparations, groups)
+        started_at = perf_counter()
+        data = _load_catalog(CATALOG_PATH)
+        foods, preparations, groups = data
+        self._progress("Catálogo TPCA: JSON leído.")
+
+        unique_dishes = _upsert_catalog(
+            foods,
+            preparations,
+            groups,
+            progress=self._progress,
+        )
         self.stdout.write(
             self.style.SUCCESS(
-                f"Catálogo TPCA actualizado: {len(foods)} alimentos, "
-                f"{len(preparations)} filas de preparaciones agrupadas en "
-                f"{unique_dishes} platos; {loaded} códigos y "
-                f"{len(EXAMPLE_RECIPES)} recetas base."
-            )
+                f"TPCA completado en {perf_counter() - started_at:.2f} s "
+                f"({len(foods)} alimentos, {unique_dishes} platos, "
+                f"{len(EXAMPLE_RECIPES)} recetas base)."
+            ),
+            ending="\n",
         )
+        self.stdout.flush()

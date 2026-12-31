@@ -1,11 +1,13 @@
 import json
+from io import StringIO
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 from django.core.management import call_command
 from django.test import TestCase
 
-from nutrition.models import DishRecipe, FoodReference
+from nutrition.models import DishIngredient, DishRecipe, FoodReference
 from nutrition.management.commands.seed_tpca import (
     CATALOG_PATH,
     _nutrient_value,
@@ -48,16 +50,110 @@ class SeedTpcaTests(TestCase):
         self.assertEqual(main_dish.default_portion_grams, 350)
 
     def test_command_is_idempotent_and_loads_only_system_recipes(self):
-        call_command("seed_tpca", verbosity=0)
+        output = StringIO()
+        with patch.object(
+            FoodReference.objects,
+            "in_bulk",
+            wraps=FoodReference.objects.in_bulk,
+        ) as in_bulk:
+            call_command("seed_tpca", stdout=output, verbosity=0)
 
         self.assertEqual(FoodReference.objects.count(), 1405)
+        self.assertEqual(
+            FoodReference.objects.filter(is_prepared_dish=False).count(), 928
+        )
+        self.assertEqual(FoodReference.objects.filter(is_prepared_dish=True).count(), 477)
         self.assertEqual(DishRecipe.objects.filter(user__isnull=True).count(), 6)
         self.assertEqual(DishRecipe.objects.count(), 6)
+        self.assertEqual(
+            DishRecipe.objects.filter(user__isnull=True)
+            .values("name")
+            .distinct()
+            .count(),
+            6,
+        )
+        self.assertEqual(DishIngredient.objects.count(), 20)
+        self.assertEqual(
+            len(
+                {
+                    (recipe_id, food_id)
+                    for recipe_id, food_id in DishIngredient.objects.values_list(
+                        "recipe_id", "food_id"
+                    )
+                }
+            ),
+            20,
+        )
+        self.assertIn(
+            "Alimentos: 928 procesados (0 nuevos, 0 actualizados).",
+            output.getvalue(),
+        )
+        self.assertIn(
+            "Preparaciones consolidadas: 477 platos (0 nuevos, 0 actualizados).",
+            output.getvalue(),
+        )
         recipe = DishRecipe.objects.get(name="Avena con leche y huevo")
         self.assertSetEqual(
             set(recipe.ingredients.values_list("food__code", flat=True)),
             {"A7", "G11", "J3"},
         )
+        in_bulk.assert_called_once_with(field_name="code")
+        for phase in (
+            "JSON leído",
+            "Alimentos:",
+            "Preparaciones consolidadas:",
+            "Recetas base:",
+            "completado en",
+        ):
+            self.assertIn(phase, output.getvalue())
+
+    def test_command_updates_existing_food_and_recipe_ingredients(self):
+        food = FoodReference.objects.get(code="A1")
+        original_name = food.name
+        food.name = "Nombre temporal"
+        food.save()
+
+        recipe = DishRecipe.objects.get(name="Avena con leche y huevo")
+        ingredient = recipe.ingredients.get(food__code="A7")
+        ingredient.grams = 999
+        ingredient.save(update_fields=["grams"])
+
+        with patch.object(
+            FoodReference.objects,
+            "bulk_update",
+            wraps=FoodReference.objects.bulk_update,
+        ) as bulk_update:
+            call_command("seed_tpca", verbosity=0)
+
+        food.refresh_from_db()
+        ingredient.refresh_from_db()
+        self.assertNotEqual(food.name, "Nombre temporal")
+        self.assertEqual(food.name, original_name)
+        self.assertEqual(ingredient.grams, Decimal("40"))
+        self.assertTrue(
+            any(
+                call.kwargs.get("batch_size") == 250
+                for call in bulk_update.call_args_list
+            )
+        )
+        self.assertEqual(len(bulk_update.call_args_list), 1)
+
+    def test_missing_food_uses_bulk_create_with_batch_size_250(self):
+        FoodReference.objects.get(code="A1").delete()
+        with patch.object(
+            FoodReference.objects,
+            "bulk_create",
+            wraps=FoodReference.objects.bulk_create,
+        ) as bulk_create:
+            call_command("seed_tpca", verbosity=0)
+
+        self.assertTrue(
+            any(
+                call.kwargs.get("batch_size") == 250
+                for call in bulk_create.call_args_list
+            )
+        )
+        self.assertEqual(FoodReference.objects.filter(is_prepared_dish=False).count(), 928)
 
     def test_import_sanitizes_nulls_traces_and_corrupted_region_names(self):
         data = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
