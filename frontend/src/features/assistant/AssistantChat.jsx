@@ -7,6 +7,42 @@ function errorMessage(error, fallback) {
   return error.response?.data?.error?.message || fallback
 }
 
+function renderInline(text, keyPrefix) {
+  return text.split(/(\*\*[^*]+\*\*)/g).map((part, index) => (
+    part.startsWith('**') && part.endsWith('**')
+      ? <strong key={`${keyPrefix}-${index}`}>{part.slice(2, -2)}</strong>
+      : part
+  ))
+}
+
+function AssistantContent({ content }) {
+  const blocks = []
+  let listItems = []
+  const flushList = () => {
+    if (!listItems.length) return
+    blocks.push(
+      <ul key={`list-${blocks.length}`} className="my-2 list-disc space-y-1 pl-5">
+        {listItems.map((line, index) => <li key={index}>{renderInline(line, `item-${blocks.length}-${index}`)}</li>)}
+      </ul>,
+    )
+    listItems = []
+  }
+
+  content.split('\n').forEach((line) => {
+    const listMatch = line.match(/^\s*[-*]\s+(.+)/)
+    if (listMatch) {
+      listItems.push(listMatch[1])
+      return
+    }
+    flushList()
+    if (line.trim()) {
+      blocks.push(<p key={`line-${blocks.length}`}>{renderInline(line, `line-${blocks.length}`)}</p>)
+    }
+  })
+  flushList()
+  return <div className="assistant-message-content space-y-2">{blocks}</div>
+}
+
 export function AssistantChat() {
   const [message, setMessage] = useState('')
   const [messages, setMessages] = useState([])
@@ -151,7 +187,7 @@ export function AssistantChat() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-5 sm:px-8 sm:py-8">
-      <header className="mb-6 flex items-center justify-between gap-3">
+      <header className="page-brand-header mb-6 flex items-center justify-between gap-3">
         <Link to="/dashboard" className="flex items-center gap-3">
           <span className="grid size-11 place-items-center rounded-2xl bg-[#176b49] text-white"><Activity size={21} /></span>
           <span><span className="block text-base font-bold text-stone-900">RetoFit PE</span><span className="block text-xs text-stone-500">Asistente personal</span></span>
@@ -179,7 +215,7 @@ export function AssistantChat() {
             </button>
           </div>
           {isLoadingSessions ? (
-            <p className="px-2 py-4 text-xs text-stone-500">Cargando historial…</p>
+            <div role="status" aria-label="Cargando historial" className="space-y-2 px-2 py-4"><div className="skeleton skeleton-line" /><div className="skeleton skeleton-line w-2/3" /></div>
           ) : sessions.length === 0 ? (
             <p className="px-2 py-4 text-xs leading-5 text-stone-500">Aún no tienes conversaciones guardadas.</p>
           ) : (
@@ -208,25 +244,44 @@ export function AssistantChat() {
         </aside>
 
         <section aria-label="Conversación con el asistente" className="flex min-h-[32rem] flex-col rounded-[1.5rem] border border-stone-100 bg-white p-4 shadow-sm sm:p-6">
-          <div className="mb-3 border-b border-stone-100 pb-3">
-            <p className="truncate text-sm font-semibold text-stone-800">{selectedSession?.title || 'Nuevo chat'}</p>
-            <p className="mt-1 text-xs text-stone-500">Tu historial solo es visible para tu cuenta.</p>
+          <div className="mb-3 flex items-center gap-3 border-b border-stone-100 pb-3">
+            <button type="button" onClick={() => setIsSidebarOpen((open) => !open)} aria-label={isSidebarOpen ? 'Cerrar conversaciones' : 'Abrir conversaciones'} aria-expanded={isSidebarOpen} className="grid size-9 shrink-0 place-items-center rounded-xl border border-stone-200 text-stone-500 lg:hidden">
+              {isSidebarOpen ? <X size={16} /> : <Menu size={16} />}
+            </button>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-stone-800">{selectedSession?.title || 'Nuevo chat'}</p>
+              <p className="mt-1 text-xs text-stone-500">Tu historial solo es visible para tu cuenta.</p>
+            </div>
           </div>
           <div aria-live="polite" className="flex-1 space-y-4">
             {isLoadingMessages && <p role="status" className="text-sm text-stone-500">Cargando conversación…</p>}
             {!isLoadingMessages && messages.length === 0 && (
               <div className="grid min-h-48 place-items-center text-center">
-                <div><span className="mx-auto grid size-12 place-items-center rounded-2xl bg-green-50 text-[#176b49]"><Bot size={23} /></span><p className="mt-3 text-sm font-medium text-stone-700">¿Qué te gustaría consultar?</p><p className="mt-1 text-xs text-stone-500">Por ejemplo, una idea de comida que respete tus alergias.</p></div>
+                <div>
+                  <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-green-50 text-[#176b49]"><Bot size={23} /></span>
+                  <p className="mt-3 text-sm font-medium text-stone-700">¿Qué te gustaría consultar?</p>
+                  <p className="mt-1 text-xs text-stone-500">Tu Coach usa tu perfil y tus registros para orientarte.</p>
+                  <div className="mt-4 flex flex-wrap justify-center gap-2">
+                    {['Dame una idea de cena alta en proteína', '¿Cómo organizo mi entrenamiento?', 'Resume mi progreso de hoy'].map((suggestion) => (
+                      <button key={suggestion} type="button" className="suggestion-chip" onClick={() => { setMessage(suggestion); textareaRef.current?.focus() }}>
+                        {suggestion}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
             {messages.map((item) => (
               <article key={item.id} className={`flex gap-3 ${item.role === 'user' ? 'justify-end' : ''}`}>
                 {item.role === 'assistant' && <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-green-50 text-[#176b49]"><Bot size={16} /></span>}
-                <p className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-6 ${item.role === 'user' ? 'bg-[#176b49] text-white' : 'bg-stone-50 text-stone-700'}`}>{item.content}</p>
+                <div className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-6 ${item.role === 'user' ? 'chat-message-user' : 'chat-message-assistant'}`}>
+                  {item.role === 'assistant' ? <AssistantContent content={item.content} /> : <p className="whitespace-pre-wrap">{item.content}</p>}
+                  {item.role === 'assistant' && item.model_used && <span className="mt-2 inline-flex rounded-full border border-slate-600/40 px-2 py-0.5 text-[9px] text-slate-400">Coach · {item.model_used}</span>}
+                </div>
                 {item.role === 'user' && <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-stone-100 text-stone-600"><UserRound size={16} /></span>}
               </article>
             ))}
-            {isSending && <p role="status" className="text-sm text-stone-500">El asistente está preparando una respuesta…</p>}
+            {isSending && <div role="status" className="flex items-center gap-3 text-xs text-stone-500"><span className="thinking-dots" aria-hidden="true"><i /><i /><i /></span>El Coach está pensando…</div>}
           </div>
 
           {error && <p role="alert" className="my-3 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}

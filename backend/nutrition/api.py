@@ -187,6 +187,8 @@ def _meal_payload(meal):
         "date": meal.date.isoformat(),
         "eaten_at": meal.eaten_at.isoformat() if meal.eaten_at else None,
         "category": meal.category,
+        "source_type": "RECIPE" if meal.recipe_id else "MANUAL",
+        "recipe_name": meal.recipe.name if meal.recipe_id else None,
         "created_at": meal.created_at.isoformat(),
         "items": [_meal_item_payload(item) for item in meal.items.all()],
     }
@@ -411,6 +413,7 @@ def list_meals(request: HttpRequest, date: Date = None):
     selected_date = date or timezone.localdate()
     meals = (
         Meal.objects.filter(owner=request.auth, date=selected_date)
+        .select_related("recipe")
         .prefetch_related("items__food")
         .order_by("category", "created_at", "id")
     )
@@ -431,7 +434,7 @@ def post_meal(request: HttpRequest, payload: MealCreateIn):
         )
     except ValidationError as exc:
         return _validation_response(exc)
-    meal = Meal.objects.prefetch_related("items__food").get(pk=meal.pk)
+    meal = Meal.objects.select_related("recipe").prefetch_related("items__food").get(pk=meal.pk)
     return JsonResponse(_meal_payload(meal), status=201)
 
 
@@ -459,14 +462,16 @@ def post_meal_from_recipe(request: HttpRequest, payload: MealFromRecipeIn):
         )
     except ValidationError as exc:
         return _validation_response(exc)
-    meal = Meal.objects.prefetch_related("items__food").get(pk=meal.pk)
+    meal = Meal.objects.select_related("recipe").prefetch_related("items__food").get(pk=meal.pk)
     return JsonResponse(_meal_payload(meal), status=201)
 
 
 @router.patch("/meals/{meal_id}")
 def patch_meal(request: HttpRequest, meal_id: int, payload: MealPatchIn):
     meal = get_object_or_404(
-        Meal.objects.filter(owner=request.auth).prefetch_related("items__food"),
+        Meal.objects.filter(owner=request.auth)
+        .select_related("recipe")
+        .prefetch_related("items__food"),
         id=meal_id,
     )
     changes = payload.model_dump(exclude_unset=True)
@@ -477,7 +482,7 @@ def patch_meal(request: HttpRequest, meal_id: int, payload: MealPatchIn):
         meal = update_meal(meal, changes)
     except ValidationError as exc:
         return _validation_response(exc)
-    meal = Meal.objects.prefetch_related("items__food").get(pk=meal.pk)
+    meal = Meal.objects.select_related("recipe").prefetch_related("items__food").get(pk=meal.pk)
     return _meal_payload(meal)
 
 

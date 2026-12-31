@@ -62,18 +62,27 @@ describe('DailyDashboard', () => {
     })
   })
 
-  it('muestra el balance, los macros y permite abrir el registro de ejercicio', async () => {
+  it('muestra el balance y los macros y permite abrir el registro de entrenamiento', async () => {
     renderDashboard()
 
     expect(await screen.findByText('Te quedan 1,250 kcal disponibles hoy.')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('progressbar', { name: 'Proteína' })).toBeInTheDocument())
     expect(screen.getByText('Meta diaria')).toBeInTheDocument()
     expect(screen.getByText('Consumidas')).toBeInTheDocument()
-    expect(screen.getByText('Ejercicio')).toBeInTheDocument()
-    expect(screen.getByText('Saldo restante')).toBeInTheDocument()
+    expect(screen.getByText('Entrenamiento')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Balance energético' })).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '+ Ejercicio' }))
+    fireEvent.click(screen.getByRole('button', { name: /Nuevo entrenamiento/ }))
     expect(screen.getByText('Formulario de ejercicio')).toBeInTheDocument()
+  })
+
+  it('muestra los accesos de acción rápida y abre el registro empaquetado', async () => {
+    renderDashboard()
+
+    expect(await screen.findByRole('heading', { name: 'Acciones rápidas' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Escanear código/ }))
+
+    expect(screen.getByText('Formulario de comida')).toBeInTheDocument()
   })
 
   it('presenta un mensaje de error cuando no puede cargar el resumen', async () => {

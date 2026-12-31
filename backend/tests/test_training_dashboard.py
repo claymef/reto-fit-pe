@@ -1,11 +1,11 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.test import TestCase
 from ninja_jwt.tokens import RefreshToken
 
 from accounts.models import Account, Profile
-from nutrition.models import FoodReference, Meal, MealItem
+from nutrition.models import DishIngredient, DishRecipe, FoodReference, Meal, MealItem
 from training.models import ExerciseSession
 
 
@@ -136,6 +136,93 @@ class TrainingDashboardTests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(response.json()["estimated_kcal"], 420)
         self.assertEqual(response.json()["cardio_activity"], "running")
+
+    def test_dashboard_includes_owner_only_weekly_totals_and_active_streak(self):
+        food = FoodReference.objects.create(
+            code="TEST-WEEKLY-DASHBOARD",
+            name="Alimento de semana",
+            group_code="A",
+            group_name="Prueba",
+            calories_kcal="100",
+            protein_g="5",
+            carbs_g="10",
+            fat_g="2",
+            source_citation="Fixture de pruebas",
+        )
+        selected_date = date(2026, 3, 10)
+        for days_ago in range(3):
+            meal = Meal.objects.create(
+                owner=self.owner,
+                date=selected_date - timedelta(days=days_ago),
+                category=Meal.Category.BREAKFAST,
+            )
+            MealItem.objects.create(
+                meal=meal,
+                food=food,
+                grams=100,
+                kcal_total=100,
+                protein_total_g=5,
+                carbohydrate_total_g=10,
+                fat_total_g=2,
+            )
+        ExerciseSession.objects.create(
+            owner=self.owner,
+            date=selected_date - timedelta(days=1),
+            kind=ExerciseSession.Kind.CARDIO,
+            estimated_kcal=50,
+        )
+        ExerciseSession.objects.create(
+            owner=self.other_owner,
+            date=selected_date,
+            kind=ExerciseSession.Kind.CARDIO,
+            estimated_kcal=999,
+        )
+
+        response = self.client.get(
+            "/api/v1/dashboard/daily?date=2026-03-10"
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        data = response.json()
+        self.assertEqual(data["active_streak_days"], 3)
+        self.assertEqual(len(data["weekly"]), 7)
+        self.assertEqual(data["weekly"][-1]["consumed_kcal"], 100)
+        self.assertEqual(data["weekly"][-2]["exercise_kcal"], 50)
+        self.assertEqual(data["weekly"][-1]["goal_kcal"], 1690)
+
+    def test_recipe_meals_expose_their_origin_for_the_daily_feed(self):
+        food = FoodReference.objects.create(
+            code="TEST-RECIPE-FEED",
+            name="Ingrediente de receta",
+            group_code="A",
+            group_name="Prueba",
+            calories_kcal="100",
+            protein_g="5",
+            carbs_g="10",
+            fat_g="2",
+            source_citation="Fixture de pruebas",
+        )
+        recipe = DishRecipe.objects.create(
+            user=self.owner,
+            name="Receta del feed",
+            servings=1,
+        )
+        DishIngredient.objects.create(recipe=recipe, food=food, grams=100)
+
+        response = self.client.post(
+            "/api/v1/nutrition/meals/from-recipe",
+            data={
+                "recipe_id": recipe.id,
+                "servings_consumed": 1,
+                "meal_type": "Desayuno",
+                "date": "2026-03-10",
+            },
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()["source_type"], "RECIPE")
+        self.assertEqual(response.json()["recipe_name"], recipe.name)
 
     def test_strength_pounds_are_converted_before_calorie_estimation(self):
         response = self.client.post(

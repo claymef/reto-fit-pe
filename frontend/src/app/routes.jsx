@@ -15,8 +15,8 @@ export function AppRoutes() {
 
   if (isLoading) {
     return (
-      <main className="grid min-h-screen place-items-center px-6 text-sm text-stone-600">
-        Cargando tu espacio…
+      <main className="grid min-h-screen place-items-center px-6" role="status" aria-label="Cargando tu espacio">
+        <div className="w-full max-w-sm space-y-3"><div className="skeleton skeleton-line" /><div className="skeleton skeleton-line w-2/3" /></div>
       </main>
     )
   }
@@ -61,7 +61,7 @@ export function AppRoutes() {
         path="/progreso"
         element={
           <ProtectedRoute>
-            <Suspense fallback={<main className="grid min-h-screen place-items-center text-sm text-stone-500">Cargando tu progreso…</main>}>
+            <Suspense fallback={<main className="grid min-h-screen place-items-center" role="status" aria-label="Cargando progreso"><div className="skeleton skeleton-block w-full max-w-2xl" /></main>}>
               <ProgressPage />
             </Suspense>
           </ProtectedRoute>
@@ -71,7 +71,7 @@ export function AppRoutes() {
         path="/asistente"
         element={
           <ProtectedRoute>
-            <Suspense fallback={<main className="grid min-h-screen place-items-center text-sm text-stone-500">Cargando el asistente…</main>}>
+            <Suspense fallback={<main className="grid min-h-screen place-items-center" role="status" aria-label="Cargando asistente"><div className="skeleton skeleton-block w-full max-w-2xl" /></main>}>
               <AssistantChat />
             </Suspense>
           </ProtectedRoute>

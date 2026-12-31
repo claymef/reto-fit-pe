@@ -428,7 +428,11 @@ def create_meal_from_recipe(owner, recipe, servings_consumed, date, category, ea
         for ingredient in recipe.ingredients.all()
     ]
     meal = Meal.objects.create(
-        owner=owner, date=date, category=category, eaten_at=eaten_at
+        owner=owner,
+        recipe=recipe,
+        date=date,
+        category=category,
+        eaten_at=eaten_at,
     )
     replace_meal_items(meal, items)
     return meal

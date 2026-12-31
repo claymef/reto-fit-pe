@@ -176,9 +176,15 @@ export function RecipeManager({ onRegister, isRegistering = false }) {
               ))}
             </ul>
           )}
-          <p className="text-xs font-medium text-stone-600">
-            Estimado receta completa: {format.format(totals.calories_kcal)} kcal · P {format.format(totals.protein_g)} g · C {format.format(totals.carbs_g)} g · G {format.format(totals.fat_g)} g
-          </p>
+          <div className="recipe-summary text-xs">
+            <p className="font-semibold">Resumen nutricional en vivo</p>
+            <p className="mt-1 text-stone-400">
+              Receta completa: {format.format(totals.calories_kcal)} kcal · P {format.format(totals.protein_g)} g · C {format.format(totals.carbs_g)} g · G {format.format(totals.fat_g)} g
+            </p>
+            <p className="mt-1 text-stone-400">
+              Por porción: {format.format(totals.calories_kcal / (Number(servings) || 1))} kcal · P {format.format(totals.protein_g / (Number(servings) || 1))} g · C {format.format(totals.carbs_g / (Number(servings) || 1))} g · G {format.format(totals.fat_g / (Number(servings) || 1))} g
+            </p>
+          </div>
           <div className="flex gap-2">
             <button disabled={isSaving} className="rounded-xl bg-[#176b49] px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">
               {isSaving ? 'Guardando…' : editingId ? 'Actualizar receta' : 'Guardar receta'}

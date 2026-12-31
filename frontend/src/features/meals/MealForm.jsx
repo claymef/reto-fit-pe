@@ -18,10 +18,10 @@ function localDate() {
   return new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
 
-export function MealForm({ initialMeal = null, onSaved, onCancel }) {
+export function MealForm({ initialMeal = null, initialTab = 'ingredients', onSaved, onCancel }) {
   const [date, setDate] = useState(() => initialMeal?.date || localDate())
   const [category, setCategory] = useState(() => initialMeal?.category || 'Desayuno')
-  const [tab, setTab] = useState('ingredients')
+  const [tab, setTab] = useState(initialTab)
   const [items, setItems] = useState(() => initialMeal?.items.map((item) => ({
     food: item.food,
     food_id: item.food.id,
@@ -153,7 +153,7 @@ export function MealForm({ initialMeal = null, onSaved, onCancel }) {
         </label>
       </div>
 
-      <div role="tablist" aria-label="Tipo de alimento" className="flex flex-wrap gap-2">
+      <div role="tablist" aria-label="Tipo de alimento" className="segmented-control flex flex-wrap gap-2">
         {tabs.map((item) => (
           <button
             type="button"
@@ -161,7 +161,7 @@ export function MealForm({ initialMeal = null, onSaved, onCancel }) {
             aria-selected={tab === item.id}
             key={item.id}
             onClick={() => setTab(item.id)}
-            className={`rounded-xl px-3 py-2 text-xs font-semibold ${tab === item.id ? 'bg-[#176b49] text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'}`}
+            className={`segmented-tab rounded-xl px-3 py-2 text-xs font-semibold ${tab === item.id ? 'active bg-[#176b49] text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'}`}
           >
             {item.label}
           </button>

@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db.models import Sum
@@ -9,6 +10,7 @@ ZERO = Decimal("0.00")
 
 
 def daily_summary(owner, selected_date):
+    start_date = selected_date - timedelta(days=6)
     consumed = MealItem.objects.filter(
         meal__owner=owner, meal__date=selected_date
     ).aggregate(
@@ -16,12 +18,69 @@ def daily_summary(owner, selected_date):
         protein=Sum("protein_total_g"),
         carbohydrate=Sum("carbohydrate_total_g"),
         fat=Sum("fat_total_g"),
+        fiber=Sum("fiber_total_g"),
     )
     exercise_kcal = ExerciseSession.objects.filter(
         owner=owner, date=selected_date, estimated_kcal__isnull=False
     ).aggregate(total=Sum("estimated_kcal"))["total"] or ZERO
     profile = getattr(owner, "profile", None)
     calorie_goal = profile.daily_calorie_goal_kcal if profile and profile.is_complete else None
+
+    daily_meals = {
+        entry["meal__date"]: entry["total"] or ZERO
+        for entry in (
+            MealItem.objects.filter(
+                meal__owner=owner,
+                meal__date__range=(start_date, selected_date),
+            )
+            .values("meal__date")
+            .annotate(total=Sum("kcal_total"))
+        )
+    }
+    daily_exercises = {
+        entry["date"]: entry["total"] or ZERO
+        for entry in (
+            ExerciseSession.objects.filter(
+                owner=owner,
+                date__range=(start_date, selected_date),
+                estimated_kcal__isnull=False,
+            )
+            .values("date")
+            .annotate(total=Sum("estimated_kcal"))
+        )
+    }
+    recorded_meal_days = set(
+        MealItem.objects.filter(
+            meal__owner=owner,
+            meal__date__lte=selected_date,
+        )
+        .values_list("meal__date", flat=True)
+        .distinct()
+    )
+    recorded_exercise_days = set(
+        ExerciseSession.objects.filter(owner=owner, date__lte=selected_date)
+        .values_list("date", flat=True)
+        .distinct()
+    )
+    active_days = recorded_meal_days | recorded_exercise_days
+    streak_start = (
+        selected_date
+        if selected_date in active_days
+        else selected_date - timedelta(days=1)
+    )
+    streak = 0
+    while streak_start - timedelta(days=streak) in active_days:
+        streak += 1
+
+    weekly = [
+        {
+            "date": (start_date + timedelta(days=offset)).isoformat(),
+            "consumed_kcal": float(daily_meals.get(start_date + timedelta(days=offset), ZERO)),
+            "exercise_kcal": float(daily_exercises.get(start_date + timedelta(days=offset), ZERO)),
+            "goal_kcal": float(calorie_goal) if calorie_goal is not None else None,
+        }
+        for offset in range(7)
+    ]
 
     def macro_summary(goal, consumed_value):
         value = consumed_value or ZERO
@@ -56,4 +115,7 @@ def daily_summary(owner, selected_date):
             profile.fat_goal_g if profile and profile.is_complete else None,
             consumed["fat"],
         ),
+        "fiber_g": float(consumed["fiber"] or ZERO),
+        "weekly": weekly,
+        "active_streak_days": streak,
     }

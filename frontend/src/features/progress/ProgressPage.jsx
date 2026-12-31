@@ -59,7 +59,7 @@ export function ProgressPage() {
 
   return (
     <main className="mx-auto min-h-screen max-w-5xl px-4 py-5 sm:px-8 sm:py-8">
-      <header className="mb-6 flex items-center justify-between gap-3">
+      <header className="page-brand-header mb-6 flex items-center justify-between gap-3">
         <Link to="/dashboard" className="flex items-center gap-3">
           <span className="grid size-11 place-items-center rounded-2xl bg-[#176b49] text-white"><Activity size={21} /></span>
           <span><span className="block text-base font-bold text-stone-900">RetoFit PE</span><span className="block text-xs text-stone-500">Progreso de peso</span></span>
@@ -74,7 +74,7 @@ export function ProgressPage() {
       </section>
 
       {error && <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
-      {isLoading && <p className="mb-4 rounded-xl bg-white px-4 py-3 text-sm text-stone-500">Cargando tus pesajes…</p>}
+      {isLoading && <div role="status" aria-label="Cargando pesajes" className="mb-4 grid gap-3 sm:grid-cols-2"><div className="skeleton skeleton-block" /><div className="skeleton skeleton-block" /></div>}
 
       <div className="grid gap-5 lg:grid-cols-[1.2fr_0.8fr]">
         <div className="space-y-5">

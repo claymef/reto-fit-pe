@@ -92,7 +92,7 @@ export function FoodSearch({ onSelect, type = 'ingredient' }) {
         )}
       </div>
       <div className="max-h-72 overflow-y-auto">
-        {isLoading && <p className="px-4 py-5 text-center text-xs text-stone-500">Buscando en el catálogo…</p>}
+        {isLoading && <div role="status" aria-label="Buscando alimentos" className="space-y-3 px-4 py-5"><div className="skeleton skeleton-line" /><div className="skeleton skeleton-line w-2/3" /><div className="skeleton skeleton-line w-4/5" /></div>}
         {!isLoading && error && <p role="alert" className="px-4 py-5 text-center text-xs text-rose-700">{error}</p>}
         {!isLoading && !error && foods.length === 0 && (
           <p className="px-4 py-5 text-center text-xs text-stone-500">No encontramos alimentos. Prueba con otro nombre.</p>

@@ -142,13 +142,16 @@ export function ExerciseForm({ date, currentWeightKg, onSaved }) {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-xs font-medium text-stone-600">
-          Unidad de peso
-          <select aria-label="Unidad de peso" value={weightUnit} onChange={(event) => changeWeightUnit(event.target.value)} className="mt-1.5 w-full rounded-xl border border-stone-200 px-3 py-2.5 text-sm">
-            <option value="kg">Kilogramos (kg)</option>
-            <option value="lb">Libras (lb)</option>
-          </select>
-        </label>
+        <fieldset className="min-w-0 border-0 p-0 text-xs font-medium text-stone-600">
+          <legend>Unidad de peso</legend>
+          <div className="exercise-unit-toggle" role="group" aria-label="Unidad de peso">
+            {['kg', 'lb'].map((unit) => (
+              <button key={unit} type="button" aria-pressed={weightUnit === unit} onClick={() => changeWeightUnit(unit)}>
+                {unit === 'kg' ? 'Kilogramos · kg' : 'Libras · lb'}
+              </button>
+            ))}
+          </div>
+        </fieldset>
         <label className="text-xs font-medium text-stone-600">
           Intensidad
           <select aria-label="Intensidad" value={intensity} onChange={(event) => setIntensity(event.target.value)} className="mt-1.5 w-full rounded-xl border border-stone-200 px-3 py-2.5 text-sm">
@@ -218,13 +221,13 @@ export function ExerciseForm({ date, currentWeightKg, onSaved }) {
             <span className="mt-1 block font-normal text-stone-400">Si lo dejas vacío, se calcula automáticamente.</span>
           </label>
           {estimatedKcal === '' && estimatedCalories != null && (
-            <p role="status" className="rounded-xl bg-green-50 px-3 py-2.5 text-xs text-green-800">
+            <p role="status" className="exercise-calorie-preview">
               Sin calorías manuales, se estimarán {numberFormat.format(estimatedCalories)} kcal.
             </p>
           )}
         </>
       ) : (
-        <p role="status" className="rounded-xl bg-green-50 px-3 py-2.5 text-xs text-green-800">
+        <p role="status" className="exercise-calorie-preview">
           {estimatedCalories == null
             ? 'Completa tu peso actual en el perfil y los datos del ejercicio para ver el estimado.'
             : `Estimado: ${numberFormat.format(estimatedCalories)} kcal`}

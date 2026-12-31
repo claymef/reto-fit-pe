@@ -39,7 +39,7 @@ describe('ExerciseForm', () => {
     api.post.mockResolvedValue({ data: { id: 8, kind: 'fuerza' } })
     render(<ExerciseForm date="2026-03-10" currentWeightKg={80} onSaved={vi.fn()} />)
     fireEvent.change(screen.getByLabelText('Nombre del ejercicio 1'), { target: { value: 'Sentadilla' } })
-    fireEvent.change(screen.getByLabelText('Unidad de peso'), { target: { value: 'lb' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Libras · lb' }))
     fireEvent.change(screen.getByLabelText('Peso ejercicio 1'), { target: { value: '100' } })
 
     expect(screen.getByLabelText('Peso ejercicio 1')).toHaveValue(100)

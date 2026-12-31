@@ -42,15 +42,16 @@ export function WeightProgressChart({ weighIns, goalWeight }) {
           <div className="h-64 w-full" role="img" aria-label="Gráfico de pesajes en orden cronológico">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={orderedWeighIns} margin={{ top: 8, right: 12, bottom: 4, left: 0 }}>
-                <CartesianGrid stroke="#e7e5e4" strokeDasharray="4 4" />
-                <XAxis dataKey="date" tickFormatter={formatDate} tick={{ fontSize: 11 }} />
-                <YAxis domain={['dataMin - 2', 'dataMax + 2']} tick={{ fontSize: 11 }} width={42} />
+                <CartesianGrid stroke="rgba(148,163,184,.14)" strokeDasharray="4 4" />
+                <XAxis dataKey="date" tickFormatter={formatDate} tick={{ fontSize: 11, fill: '#94a3b8' }} />
+                <YAxis domain={['dataMin - 2', 'dataMax + 2']} tick={{ fontSize: 11, fill: '#94a3b8' }} width={42} />
                 <Tooltip
+                  contentStyle={{ background: '#0f1620', border: '1px solid rgba(148,163,184,.2)', borderRadius: 12, color: '#f8fafc', fontSize: 11 }}
                   labelFormatter={formatDate}
                   formatter={(value) => [`${weightFormat.format(value)} kg`, 'Peso']}
                 />
-                {goalWeight != null && <ReferenceLine y={goalWeight} stroke="#f59e0b" strokeDasharray="5 5" label="Meta" />}
-                <Line type="monotone" dataKey="weight_kg" name="Peso" stroke="#176b49" strokeWidth={3} dot={{ r: 4 }} activeDot={{ r: 6 }} />
+                {goalWeight != null && <ReferenceLine y={goalWeight} stroke="#fbbf24" strokeDasharray="5 5" label={{ value: 'Meta', fill: '#fbbf24', fontSize: 10 }} />}
+                <Line type="monotone" dataKey="weight_kg" name="Peso" stroke="#a3e635" strokeWidth={3} dot={{ r: 4, fill: '#a3e635' }} activeDot={{ r: 6, fill: '#a3e635' }} />
               </LineChart>
             </ResponsiveContainer>
           </div>

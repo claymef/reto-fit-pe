@@ -114,7 +114,7 @@ export function ProfileForm({ profile }) {
 
   return (
     <main className="mx-auto min-h-screen max-w-6xl px-4 py-5 sm:px-8 sm:py-8">
-      <header className="mb-7 flex items-center justify-between gap-4">
+      <header className="page-brand-header mb-7 flex items-center justify-between gap-4">
         <a href="/perfil" className="flex items-center gap-3">
           <span className="grid size-11 place-items-center rounded-2xl bg-[#176b49] text-white"><Activity size={21} /></span>
           <span>

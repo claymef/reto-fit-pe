@@ -128,6 +128,13 @@ class Meal(models.Model):
         on_delete=models.CASCADE,
         related_name="meals",
     )
+    recipe = models.ForeignKey(
+        "DishRecipe",
+        on_delete=models.SET_NULL,
+        related_name="meals",
+        null=True,
+        blank=True,
+    )
     date = models.DateField()
     eaten_at = models.DateTimeField(null=True, blank=True)
     category = models.CharField(max_length=10, choices=Category.choices)
