@@ -4,7 +4,7 @@ from django.test import TestCase
 from ninja_jwt.tokens import RefreshToken
 
 from accounts.models import Account, Profile
-from assistant.models import Conversation
+from assistant.models import ChatSession
 from progress.models import WeighIn
 
 
@@ -20,7 +20,7 @@ class OwnerIsolationTests(TestCase):
         weigh_in = WeighIn.objects.create(
             owner=owner, measurement_date=date(2026, 3, 10), weight_kg=75
         )
-        conversation = Conversation.objects.create(owner=owner)
+        session = ChatSession.objects.create(user=owner, title="Conversación privada")
         self.client.defaults["HTTP_AUTHORIZATION"] = (
             f"Bearer {RefreshToken.for_user(other_owner).access_token}"
         )
@@ -32,15 +32,15 @@ class OwnerIsolationTests(TestCase):
         )
         self.assertEqual(
             self.client.get(
-                f"/api/v1/assistant/conversations/{conversation.id}"
+                f"/api/v1/assistant/sessions/{session.id}/messages"
             ).status_code,
             404,
         )
         self.assertEqual(
             self.client.delete(
-                f"/api/v1/assistant/conversations/{conversation.id}"
+                f"/api/v1/assistant/sessions/{session.id}"
             ).status_code,
             404,
         )
         self.assertTrue(WeighIn.objects.filter(pk=weigh_in.id).exists())
-        self.assertTrue(Conversation.objects.filter(pk=conversation.id).exists())
+        self.assertTrue(ChatSession.objects.filter(pk=session.id).exists())

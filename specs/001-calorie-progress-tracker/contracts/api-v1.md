@@ -49,9 +49,12 @@ usuario están en español (Perú). No se aceptan IDs de propietario en cuerpos 
 | `PATCH /api/v1/weigh-ins/{weigh_in_id}` | Sí | Fecha/peso | Corrige pesaje propio y sincroniza peso actual si corresponde. |
 | `DELETE /api/v1/weigh-ins/{weigh_in_id}` | Sí | — | Borra pesaje propio y sincroniza el último restante. |
 | `GET /api/v1/dashboard/daily?date=YYYY-MM-DD` | Sí | Fecha local | Meta, consumidas, quemadas, saldo y macros del usuario. |
-| `POST /api/v1/assistant/chat` | Sí | `message`, `conversation_id` opcional | Respuesta y conversación; contexto se deriva del usuario y fecha actual. |
-| `GET /api/v1/assistant/conversations/{conversation_id}` | Sí | — | Historial de conversación propia únicamente. |
-| `DELETE /api/v1/assistant/conversations/{conversation_id}` | Sí | — | Elimina historial propio solicitado por el usuario. |
+| `GET /api/v1/assistant/sessions` | Sí | — | Lista de chats persistentes del usuario autenticado. |
+| `POST /api/v1/assistant/sessions` | Sí | `title` opcional | Crea una conversación vacía. |
+| `PATCH /api/v1/assistant/sessions/{id}` | Sí | `title` | Renombra una conversación propia. |
+| `DELETE /api/v1/assistant/sessions/{id}` | Sí | — | Elimina conversación y mensajes propios. |
+| `GET /api/v1/assistant/sessions/{id}/messages` | Sí | — | Historial cronológico de una conversación propia. |
+| `POST /api/v1/assistant/sessions/{id}/messages` | Sí | `message` | Persiste turno usuario/asistente y devuelve ambos mensajes. |
 
 ## Esquemas esenciales
 
@@ -92,8 +95,10 @@ déficit.
 
 ### Asistente
 
-El cliente envía mensaje y, opcionalmente, ID de conversación propia. No envía como
-autoridad alergias, perfil ni calorías restantes. El servidor construye el contexto desde
-la sesión autenticada, añade el resumen diario y devuelve `conversation_id`, `answer` y
-`created_at`. Si Gemini no está disponible, responde `503` con mensaje claro en español;
-no produce respuesta de éxito vacía.
+`ChatSession` y `ChatMessage` siempre se consultan dentro del usuario autenticado. Los
+mensajes usan roles `user`/`assistant`; cada respuesta guarda `model_used`. El servidor
+envía al proveedor los últimos 16 mensajes como historial multi-turno, más el mensaje
+actual, y coloca el perfil vigente y el resumen diario en `system_instruction`. El primer
+turno genera un título breve desde el mensaje del usuario. Gemini usa timeout de 15 s y
+mantiene fallback `gemini-3.8-flash` → `gemini-3.5-flash-lite`; si no está disponible,
+responde `503` en español sin guardar un turno parcial.
