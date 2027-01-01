@@ -1,6 +1,7 @@
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 
+from django.db.models import Count
 from django.test import TestCase
 from django.utils import timezone
 from ninja_jwt.tokens import RefreshToken
@@ -17,6 +18,7 @@ from arena.models import (
 )
 from arena.services import (
     GOD_UNLOCK_THRESHOLD,
+    evaluate_and_grant_medals,
     suggested_boss_target_points,
     sync_arena_scores,
 )
@@ -56,6 +58,8 @@ class ArenaBattleTests(TestCase):
             full_name=full_name,
             daily_calorie_goal_kcal=2000,
             current_weight_kg=75,
+            bmr_kcal=1500,
+            base_tdee_kcal=2000,
             is_complete=True,
         )
         return user
@@ -146,6 +150,55 @@ class ArenaBattleTests(TestCase):
             carbohydrate_total_g=10,
             fat_total_g=2,
         )
+
+    def _create_squad_friend(self, index):
+        user = self._create_user(
+            f"squad-friend-{index}@example.com",
+            f"Guerrero Escuadrón {index}",
+        )
+        Friendship.objects.create(
+            requester=self.owner,
+            addressee=user,
+            status=Friendship.Status.ACCEPTED,
+        )
+        return user
+
+    def _post_squad_war(self, team_a_friend_ids=None, team_b_friend_ids=None, **overrides):
+        payload = {
+            "title": "Guerra de prueba",
+            "mode": BattleArena.Mode.SQUAD_WAR,
+            "metric": BattleArena.Metric.ACTIVE_KCAL,
+            "duration_days": 7,
+            "team_a_friend_ids": team_a_friend_ids or [],
+            "team_b_friend_ids": team_b_friend_ids or [],
+        }
+        payload.update(overrides)
+        return self.client.post(
+            "/api/v1/arena/battles",
+            data=payload,
+            content_type="application/json",
+        )
+
+    def _accept_squad_invites(self, arena, users):
+        for user in users:
+            self._authenticate(user)
+            response = self.client.post(
+                f"/api/v1/arena/battles/{arena.id}/accept"
+            )
+            self.assertEqual(response.status_code, 200, response.content)
+        self._authenticate(self.owner)
+
+    def _set_squad_dates(self, arena, ends_at):
+        arena.starts_at = ends_at - timedelta(days=arena.duration_days - 1)
+        arena.ends_at = ends_at
+        arena.save(update_fields=["starts_at", "ends_at", "updated_at"])
+        joined_at = timezone.make_aware(
+            datetime.combine(arena.starts_at, time.min)
+        )
+        ArenaParticipant.objects.filter(
+            arena=arena,
+            status=ArenaParticipant.Status.JOINED,
+        ).update(joined_at=joined_at)
 
     def test_duel_stays_pending_until_acceptance_then_starts_and_notifies(self):
         created = self._post_battle()
@@ -679,4 +732,323 @@ class ArenaBattleTests(TestCase):
         self.assertEqual(
             WarriorProfile.objects.get(user=self.owner).boss_victories_count,
             4,
+        )
+
+    def test_squad_war_creates_asymmetric_1v3_and_2v4_with_team_invites(self):
+        team_a_friend = self._create_squad_friend(1)
+        team_b_friends = [self.friend] + [
+            self._create_squad_friend(index) for index in range(2, 5)
+        ]
+
+        one_vs_three = self._post_squad_war(
+            team_b_friend_ids=[user.id for user in team_b_friends[:3]],
+        )
+        self.assertEqual(one_vs_three.status_code, 201, one_vs_three.content)
+        first_arena = BattleArena.objects.get(pk=one_vs_three.json()["id"])
+        self.assertEqual(first_arena.status, BattleArena.Status.ACTIVE)
+        self.assertEqual(first_arena.team_a_name, "Legión Carmesí")
+        self.assertEqual(first_arena.team_b_name, "Guardia Obsidiana")
+        self.assertEqual(first_arena.starts_at, timezone.localdate())
+        self.assertEqual(first_arena.ends_at, timezone.localdate() + timedelta(days=6))
+        creator_participant = ArenaParticipant.objects.get(
+            arena=first_arena,
+            user=self.owner,
+        )
+        self.assertEqual(creator_participant.team, ArenaParticipant.Team.A)
+        self.assertEqual(creator_participant.status, ArenaParticipant.Status.JOINED)
+        for invitee in team_b_friends[:3]:
+            participant = ArenaParticipant.objects.get(arena=first_arena, user=invitee)
+            self.assertEqual(participant.team, ArenaParticipant.Team.B)
+            self.assertEqual(participant.status, ArenaParticipant.Status.INVITED)
+            notice = InAppNotification.objects.get(
+                recipient=invitee,
+                kind=InAppNotification.Kind.CHALLENGE_INVITE,
+                payload__arena_id=first_arena.id,
+            )
+            self.assertIn("Guardia Obsidiana", notice.body)
+            self.assertEqual(notice.payload["team"], "B")
+
+        two_vs_four = self._post_squad_war(
+            team_a_friend_ids=[team_a_friend.id],
+            team_b_friend_ids=[user.id for user in team_b_friends],
+            team_a_name="  Legión Solar  ",
+            team_b_name="  Guardia Lunar  ",
+        )
+        self.assertEqual(two_vs_four.status_code, 201, two_vs_four.content)
+        second_arena = BattleArena.objects.get(pk=two_vs_four.json()["id"])
+        self.assertEqual(second_arena.team_a_name, "Legión Solar")
+        self.assertEqual(second_arena.team_b_name, "Guardia Lunar")
+        summary = two_vs_four.json()["squad_summary"]
+        self.assertEqual(summary["team_a"]["joined_count"], 1)
+        self.assertEqual(summary["team_a"]["invited_count"], 1)
+        self.assertEqual(summary["team_b"]["invited_count"], 4)
+        self.assertTrue(summary["is_asymmetric"])
+        self.assertEqual(summary["scoring_rule"], "average_per_active_warrior")
+        friends_payload = self.client.get("/api/v1/arena/friends").json()["friends"]
+        self.assertTrue(
+            all(item["user_id"] for item in friends_payload)
+        )
+
+    def test_squad_war_rejects_missing_rivals_duplicates_self_and_nonfriends(self):
+        accepted = self._create_squad_friend(1)
+        missing_b = self._post_squad_war(team_a_friend_ids=[accepted.id])
+        self.assertEqual(missing_b.status_code, 400)
+        self.assertEqual(missing_b.json()["error"]["code"], "escuadron_b_vacio")
+
+        repeated = self._post_squad_war(
+            team_a_friend_ids=[accepted.id],
+            team_b_friend_ids=[accepted.id],
+        )
+        self.assertEqual(repeated.status_code, 400)
+        self.assertEqual(
+            repeated.json()["error"]["code"],
+            "invitaciones_duplicadas",
+        )
+
+        not_a_friend = self._post_squad_war(
+            team_a_friend_ids=[accepted.id],
+            team_b_friend_ids=[self.other.id],
+        )
+        self.assertEqual(not_a_friend.status_code, 400)
+        self.assertEqual(not_a_friend.json()["error"]["code"], "amigo_no_aceptado")
+
+        creator_invited = self._post_squad_war(
+            team_b_friend_ids=[self.owner.id, accepted.id],
+        )
+        self.assertEqual(creator_invited.status_code, 400)
+        self.assertEqual(
+            creator_invited.json()["error"]["code"],
+            "creador_como_invitado",
+        )
+
+    def test_squad_war_uses_average_to_decide_asymmetric_winner_and_rewards_medals(self):
+        team_a_friend = self._create_squad_friend(1)
+        team_b_friends = [self.friend] + [
+            self._create_squad_friend(index) for index in range(2, 5)
+        ]
+        created = self._post_squad_war(
+            team_a_friend_ids=[team_a_friend.id],
+            team_b_friend_ids=[user.id for user in team_b_friends],
+            difficulty=BattleArena.Difficulty.ELITE,
+            team_a_name="Legión Carmesí",
+            team_b_name="Guardia Obsidiana",
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        arena = BattleArena.objects.get(pk=created.json()["id"])
+        self._accept_squad_invites(arena, [team_a_friend, *team_b_friends])
+
+        end_date = timezone.localdate() - timedelta(days=1)
+        self._set_squad_dates(arena, end_date)
+        for user, kcal in (
+            (self.owner, 100),
+            (team_a_friend, 80),
+            (team_b_friends[0], 60),
+            (team_b_friends[1], 60),
+            (team_b_friends[2], 60),
+            (team_b_friends[3], 60),
+        ):
+            self._exercise(user, end_date, kcal)
+
+        sync_arena_scores(arena)
+        arena.refresh_from_db()
+        self.assertEqual(arena.status, BattleArena.Status.COMPLETED)
+        payload = self.client.get(
+            f"/api/v1/arena/battles/{arena.id}"
+        ).json()
+        summary = payload["squad_summary"]
+        self.assertEqual(summary["team_a"]["avg_score"], 90.0)
+        self.assertEqual(summary["team_a"]["raw_total"], 180.0)
+        self.assertEqual(summary["team_b"]["avg_score"], 60.0)
+        self.assertEqual(summary["team_b"]["raw_total"], 240.0)
+        self.assertTrue(summary["team_a"]["is_winner"])
+        self.assertTrue(summary["team_a"]["is_underdog"])
+        self.assertFalse(summary["team_b"]["is_winner"])
+        self.assertTrue(summary["is_asymmetric"])
+        self.assertEqual(summary["mvp_user_id"], self.owner.id)
+
+        for winner in (self.owner, team_a_friend):
+            warrior = WarriorProfile.objects.get(user=winner)
+            self.assertEqual(warrior.wins_count, 1)
+            participant = ArenaParticipant.objects.get(arena=arena, user=winner)
+            self.assertEqual(participant.xp_earned, 250)
+            self.assertTrue(
+                WarriorMedal.objects.filter(
+                    user=winner,
+                    code="UNDERDOG_VICTOR",
+                    tier=WarriorMedal.Tier.GOLD,
+                ).exists()
+            )
+        self.assertTrue(
+            WarriorMedal.objects.filter(
+                user=self.owner,
+                code="SQUAD_MVP",
+                tier=WarriorMedal.Tier.SILVER,
+            ).exists()
+        )
+        self.assertFalse(
+            WarriorMedal.objects.filter(
+                user=team_a_friend,
+                code="SQUAD_MVP",
+            ).exists()
+        )
+        medal_count = WarriorMedal.objects.filter(user=self.owner).count()
+        evaluate_and_grant_medals(self.owner, arena=arena)
+        evaluate_and_grant_medals(self.owner, arena=arena)
+        self.assertEqual(WarriorMedal.objects.filter(user=self.owner).count(), medal_count)
+
+    def test_squad_war_overtake_notifies_only_the_displaced_team(self):
+        team_a_friend = self._create_squad_friend(1)
+        team_b_friends = [self.friend, self._create_squad_friend(2)]
+        created = self._post_squad_war(
+            team_a_friend_ids=[team_a_friend.id],
+            team_b_friend_ids=[user.id for user in team_b_friends],
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        arena = BattleArena.objects.get(pk=created.json()["id"])
+        self._accept_squad_invites(arena, [team_a_friend, *team_b_friends])
+
+        today = timezone.localdate()
+        self._set_squad_dates(arena, today)
+        for user, kcal in (
+            (self.owner, 120),
+            (team_a_friend, 80),
+            (team_b_friends[0], 50),
+            (team_b_friends[1], 50),
+        ):
+            self._exercise(user, today, kcal)
+        sync_arena_scores(arena)
+        arena.refresh_from_db()
+        self.assertEqual(arena.leading_team, "A")
+        self.assertFalse(
+            ArenaEvent.objects.filter(
+                arena=arena,
+                kind=ArenaEvent.Kind.OVERTAKE,
+            ).exists()
+        )
+
+        self._exercise(team_b_friends[0], today, 60)
+        self._exercise(team_b_friends[1], today, 60)
+        sync_arena_scores(arena)
+        arena.refresh_from_db()
+
+        self.assertEqual(arena.leading_team, "B")
+        self.assertEqual(
+            ArenaEvent.objects.filter(
+                arena=arena,
+                kind=ArenaEvent.Kind.OVERTAKE,
+            ).count(),
+            1,
+        )
+        notifications = InAppNotification.objects.filter(
+            kind=InAppNotification.Kind.ARENA_OVERTAKE,
+            payload__arena_id=arena.id,
+        )
+        self.assertSetEqual(
+            set(notifications.values_list("recipient_id", flat=True)),
+            {self.owner.id, team_a_friend.id},
+        )
+
+    def test_squad_war_nudge_scopes_notify_only_allies_or_enemies(self):
+        ally = self._create_squad_friend(1)
+        enemy = self._create_squad_friend(2)
+        created = self._post_squad_war(
+            team_a_friend_ids=[ally.id],
+            team_b_friend_ids=[enemy.id],
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        arena = BattleArena.objects.get(pk=created.json()["id"])
+        self._accept_squad_invites(arena, [ally, enemy])
+
+        ally_nudge = self.client.post(
+            f"/api/v1/arena/battles/{arena.id}/nudge",
+            data={
+                "message": "¡Vamos, escuadrón!",
+                "target_scope": "ALLY_TEAM",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(ally_nudge.status_code, 201, ally_nudge.content)
+        ally_notices = InAppNotification.objects.filter(
+            kind=InAppNotification.Kind.ARENA_NUDGE,
+            payload__arena_id=arena.id,
+        )
+        self.assertSetEqual(
+            set(ally_notices.values_list("recipient_id", flat=True)),
+            {ally.id},
+        )
+
+        ArenaParticipant.objects.filter(arena=arena, user=self.owner).update(
+            last_nudged_at=None
+        )
+        enemy_nudge = self.client.post(
+            f"/api/v1/arena/battles/{arena.id}/nudge",
+            data={
+                "message": "¡Te alcanzaremos!",
+                "target_scope": "ENEMY_TEAM",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(enemy_nudge.status_code, 201, enemy_nudge.content)
+        notices_by_user = (
+            InAppNotification.objects.filter(
+                kind=InAppNotification.Kind.ARENA_NUDGE,
+                payload__arena_id=arena.id,
+            )
+            .values("recipient_id")
+            .annotate(count=Count("id"))
+        )
+        self.assertEqual(
+            {
+                item["recipient_id"]: item["count"]
+                for item in notices_by_user
+            },
+            {ally.id: 1, enemy.id: 1},
+        )
+
+    def test_squad_war_without_joined_rival_closes_without_rewards(self):
+        ally = self._create_squad_friend(1)
+        enemy = self._create_squad_friend(2)
+        created = self._post_squad_war(
+            team_a_friend_ids=[ally.id],
+            team_b_friend_ids=[enemy.id],
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        arena = BattleArena.objects.get(pk=created.json()["id"])
+        self._accept_squad_invites(arena, [ally])
+
+        end_date = timezone.localdate() - timedelta(days=1)
+        self._set_squad_dates(arena, end_date)
+        self._exercise(self.owner, end_date, 200)
+        self._exercise(ally, end_date, 150)
+        sync_arena_scores(arena)
+        arena.refresh_from_db()
+        self.assertEqual(arena.status, BattleArena.Status.COMPLETED)
+        self.assertTrue(arena.rewards_granted)
+        for user in (self.owner, ally):
+            participant = ArenaParticipant.objects.get(arena=arena, user=user)
+            self.assertFalse(participant.is_winner)
+            self.assertEqual(participant.xp_earned, 0)
+            warrior = WarriorProfile.objects.get(user=user)
+            self.assertEqual(warrior.xp, 0)
+            self.assertEqual(warrior.wins_count, 0)
+        finished_event = ArenaEvent.objects.get(
+            arena=arena,
+            kind=ArenaEvent.Kind.ARENA_FINISHED,
+        )
+        self.assertIn("sin participación rival", finished_event.message)
+        self.assertEqual(
+            InAppNotification.objects.filter(
+                recipient__in=[self.owner, ally],
+                kind=InAppNotification.Kind.ARENA_FINISHED,
+                payload__arena_id=arena.id,
+            ).count(),
+            2,
+        )
+        sync_arena_scores(arena)
+        self.assertEqual(
+            ArenaEvent.objects.filter(
+                arena=arena,
+                kind=ArenaEvent.Kind.ARENA_FINISHED,
+            ).count(),
+            1,
         )

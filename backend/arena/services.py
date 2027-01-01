@@ -158,6 +158,20 @@ MEDAL_CATALOG = {
         "icon": "calendar-check",
         "requirement": "Completa el 100% de los días de una Arena de al menos 7 días.",
     },
+    "UNDERDOG_VICTOR": {
+        "title": "Contra Todo Pronóstico",
+        "description": "Gana una Guerra de Escuadrones en inferioridad numérica.",
+        "tier": WarriorMedal.Tier.GOLD,
+        "icon": "shield",
+        "requirement": "Gana una Guerra de Escuadrones con menos guerreros unidos que el rival.",
+    },
+    "SQUAD_MVP": {
+        "title": "Estandarte del Escuadrón",
+        "description": "Termina como MVP individual de una Guerra de Escuadrones.",
+        "tier": WarriorMedal.Tier.SILVER,
+        "icon": "star",
+        "requirement": "Obtén el puntaje individual más alto en una Guerra de Escuadrones.",
+    },
     "GOD_SLAYER": {
         "title": "Matadioses",
         "description": "Derrota a un Jefe Nivel Dios.",
@@ -600,6 +614,84 @@ def featured_medals(user, limit=3):
     return [_medal_payload(medal) for medal in medals[:limit]]
 
 
+def _squad_team_statistics(arena, participants):
+    teams = {
+        "A": [participant for participant in participants if participant.team == "A"],
+        "B": [participant for participant in participants if participant.team == "B"],
+    }
+    statistics = {}
+    for code, members in teams.items():
+        joined = [
+            participant
+            for participant in members
+            if participant.status == ArenaParticipant.Status.JOINED
+        ]
+        invited_count = sum(
+            participant.status == ArenaParticipant.Status.INVITED
+            for participant in members
+        )
+        raw_total = sum(
+            (Decimal(str(participant.score or 0)) for participant in joined),
+            ZERO,
+        )
+        joined_count = len(joined)
+        statistics[code] = {
+            "code": code,
+            "name": arena.team_a_name if code == "A" else arena.team_b_name,
+            "avg_score": (
+                round(float(raw_total / joined_count), 1)
+                if joined_count
+                else 0.0
+            ),
+            "raw_total": float(raw_total),
+            "joined_count": joined_count,
+            "invited_count": invited_count,
+            "is_underdog": False,
+            "is_winner": any(participant.is_winner for participant in joined),
+        }
+    statistics["A"]["is_underdog"] = (
+        statistics["A"]["joined_count"] < statistics["B"]["joined_count"]
+    )
+    statistics["B"]["is_underdog"] = (
+        statistics["B"]["joined_count"] < statistics["A"]["joined_count"]
+    )
+    statistics["is_asymmetric"] = (
+        statistics["A"]["joined_count"] != statistics["B"]["joined_count"]
+        or (
+            statistics["A"]["joined_count"] + statistics["A"]["invited_count"]
+            != statistics["B"]["joined_count"] + statistics["B"]["invited_count"]
+        )
+    )
+    return statistics
+
+
+def _squad_mvp_user_id(participants):
+    candidates = [
+        participant
+        for participant in participants
+        if participant.status == ArenaParticipant.Status.JOINED
+        and participant.score > 0
+    ]
+    if not candidates:
+        return None
+    return min(
+        candidates,
+        key=lambda participant: (-participant.score, participant.id),
+    ).user_id
+
+
+def _squad_winner_team(statistics):
+    team_a = statistics["A"]
+    team_b = statistics["B"]
+    if not team_a["joined_count"] or not team_b["joined_count"]:
+        return None
+    if team_a["avg_score"] > team_b["avg_score"]:
+        return "A"
+    if team_b["avg_score"] > team_a["avg_score"]:
+        return "B"
+    return None
+
+
 def evaluate_and_grant_medals(user, arena=None):
     warrior = get_warrior_profile(user)
     participations = list(
@@ -628,6 +720,28 @@ def evaluate_and_grant_medals(user, arena=None):
                 boss_wins.append(participation)
                 if completed_arena.boss_tier == BattleArena.BossTier.GOD:
                     earned.setdefault("GOD_SLAYER", completed_arena)
+
+        if completed_arena.mode == BattleArena.Mode.SQUAD_WAR:
+            squad_participants = list(
+                ArenaParticipant.objects.filter(arena=completed_arena)
+            )
+            squad_statistics = _squad_team_statistics(
+                completed_arena,
+                squad_participants,
+            )
+            team_statistics = squad_statistics.get(participation.team)
+            if (
+                participation.is_winner
+                and team_statistics
+                and team_statistics["is_underdog"]
+            ):
+                earned.setdefault("UNDERDOG_VICTOR", completed_arena)
+            if (
+                squad_statistics["A"]["joined_count"] > 0
+                and squad_statistics["B"]["joined_count"] > 0
+                and _squad_mvp_user_id(squad_participants) == user.id
+            ):
+                earned.setdefault("SQUAD_MVP", completed_arena)
 
         if (
             completed_arena.metric == BattleArena.Metric.ACTIVE_KCAL
@@ -736,6 +850,7 @@ def friendship_payload(friendship, user, *, include_streak=False):
     warrior = get_warrior_profile(other_user)
     return {
         "id": friendship.id,
+        "user_id": other_user.id,
         "status": friendship.status,
         "created_at": friendship.created_at.isoformat(),
         "updated_at": friendship.updated_at.isoformat(),
@@ -846,6 +961,56 @@ def _accepted_friends_for_invites(creator, friendship_ids):
     return friends
 
 
+def _accepted_friends_for_user_ids(creator, friend_ids):
+    if len(set(friend_ids)) != len(friend_ids):
+        _battle_error(
+            400,
+            "invitaciones_duplicadas",
+            "No puedes asignar a un amigo más de una vez.",
+        )
+    if creator.id in friend_ids:
+        _battle_error(
+            400,
+            "creador_como_invitado",
+            "El creador ya forma parte del Escuadrón A.",
+        )
+    friendships = list(
+        Friendship.objects.filter(status=Friendship.Status.ACCEPTED)
+        .filter(
+            Q(requester=creator, addressee_id__in=friend_ids)
+            | Q(addressee=creator, requester_id__in=friend_ids)
+        )
+        .select_related("requester", "addressee")
+        .select_for_update()
+    )
+    friends_by_id = {
+        (
+            friendship.addressee_id
+            if friendship.requester_id == creator.id
+            else friendship.requester_id
+        ): (
+            friendship.addressee
+            if friendship.requester_id == creator.id
+            else friendship.requester
+        )
+        for friendship in friendships
+    }
+    if len(friends_by_id) != len(friend_ids):
+        _battle_error(
+            400,
+            "amigo_no_aceptado",
+            "Todos los integrantes deben ser amigos que ya aceptaron la solicitud.",
+        )
+    friends = [friends_by_id[friend_id] for friend_id in friend_ids]
+    if any(not friend.is_active for friend in friends):
+        _battle_error(
+            400,
+            "amigo_no_disponible",
+            "Uno de los amigos seleccionados no está disponible.",
+        )
+    return friends
+
+
 @transaction.atomic
 def create_battle_arena(creator, data):
     mode = data.get("mode")
@@ -854,6 +1019,12 @@ def create_battle_arena(creator, data):
     difficulty = data.get("difficulty") or BattleArena.Difficulty.WARRIOR
     title = (data.get("title") or "").strip()
     friendship_ids = data.get("friendship_ids") or []
+    team_a_friend_ids = data.get("team_a_friend_ids") or []
+    team_b_friend_ids = data.get("team_b_friend_ids") or []
+    team_a_name = "Legión Carmesí"
+    team_b_name = "Guardia Obsidiana"
+    team_a_friends = []
+    team_b_friends = []
 
     if mode not in BattleArena.Mode.values:
         _battle_error(400, "modo_invalido", "El modo de Arena no es válido.")
@@ -871,22 +1042,67 @@ def create_battle_arena(creator, data):
         _battle_error(400, "titulo_invalido", "Escribe un nombre para la Arena.")
     if len(title) > 100:
         _battle_error(400, "titulo_invalido", "El nombre admite hasta 100 caracteres.")
-    if mode == BattleArena.Mode.DUEL_1V1 and len(friendship_ids) != 1:
-        _battle_error(
-            400,
-            "invitaciones_invalidas",
-            "Un duelo necesita exactamente un amigo.",
+    if mode == BattleArena.Mode.SQUAD_WAR:
+        if friendship_ids:
+            _battle_error(
+                400,
+                "invitaciones_invalidas",
+                "Usa team_a_friend_ids y team_b_friend_ids para asignar los bandos.",
+            )
+        all_friend_ids = [*team_a_friend_ids, *team_b_friend_ids]
+        if not team_b_friend_ids:
+            _battle_error(
+                400,
+                "escuadron_b_vacio",
+                "Asigna al menos un amigo al Escuadrón B.",
+            )
+        if len(all_friend_ids) != len(set(all_friend_ids)):
+            _battle_error(
+                400,
+                "invitaciones_duplicadas",
+                "No puedes repetir a un amigo ni asignarlo a ambos escuadrones.",
+            )
+        total_participants = len(all_friend_ids) + 1
+        if not 3 <= total_participants <= 12:
+            _battle_error(
+                400,
+                "cantidad_participantes_invalida",
+                "Una Guerra de Escuadrones necesita entre 3 y 12 participantes.",
+            )
+        team_a_name = (data.get("team_a_name") or "").strip() or team_a_name
+        team_b_name = (data.get("team_b_name") or "").strip() or team_b_name
+        if len(team_a_name) > 50 or len(team_b_name) > 50:
+            _battle_error(
+                400,
+                "nombre_equipo_invalido",
+                "Cada nombre de escuadrón admite hasta 50 caracteres.",
+            )
+        team_a_friends = _accepted_friends_for_user_ids(
+            creator,
+            team_a_friend_ids,
         )
-    if mode in {BattleArena.Mode.COLISEUM_GROUP, BattleArena.Mode.COOP_BOSS} and not (
-        1 <= len(friendship_ids) <= 9
-    ):
-        _battle_error(
-            400,
-            "invitaciones_invalidas",
-            "Invita entre 1 y 9 amigos para esta Arena.",
+        team_b_friends = _accepted_friends_for_user_ids(
+            creator,
+            team_b_friend_ids,
         )
-
-    friends = _accepted_friends_for_invites(creator, friendship_ids)
+        friends = [*team_a_friends, *team_b_friends]
+    else:
+        if mode == BattleArena.Mode.DUEL_1V1 and len(friendship_ids) != 1:
+            _battle_error(
+                400,
+                "invitaciones_invalidas",
+                "Un duelo necesita exactamente un amigo.",
+            )
+        if mode in {
+            BattleArena.Mode.COLISEUM_GROUP,
+            BattleArena.Mode.COOP_BOSS,
+        } and not 1 <= len(friendship_ids) <= 9:
+            _battle_error(
+                400,
+                "invitaciones_invalidas",
+                "Invita entre 1 y 9 amigos para esta Arena.",
+            )
+        friends = _accepted_friends_for_invites(creator, friendship_ids)
     boss_archetype = data.get("boss_archetype")
     boss_target_points = 0
     boss_details = None
@@ -952,12 +1168,19 @@ def create_battle_arena(creator, data):
             else BattleArena.BossTier.BEAST
         ),
         boss_target_points=boss_target_points,
+        team_a_name=team_a_name,
+        team_b_name=team_b_name,
     )
     ArenaParticipant.objects.create(
         arena=arena,
         user=creator,
         status=ArenaParticipant.Status.JOINED,
         joined_at=now,
+        team=(
+            ArenaParticipant.Team.A
+            if mode == BattleArena.Mode.SQUAD_WAR
+            else ArenaParticipant.Team.NONE
+        ),
     )
     creator_name = get_warrior_profile(creator).display_name
     ArenaEvent.objects.create(
@@ -977,18 +1200,35 @@ def create_battle_arena(creator, data):
         )
 
     for friend in friends:
+        invitee_team = (
+            "A"
+            if friend.id in {teammate.id for teammate in team_a_friends}
+            else "B"
+            if mode == BattleArena.Mode.SQUAD_WAR
+            else ""
+        )
         ArenaParticipant.objects.create(
             arena=arena,
             user=friend,
             status=ArenaParticipant.Status.INVITED,
+            team=invitee_team,
+        )
+        team_name = team_a_name if invitee_team == "A" else team_b_name
+        invitation_body = (
+            f"{creator_name} te convocó a {team_name} en «{title}»."
+            if mode == BattleArena.Mode.SQUAD_WAR
+            else f"{creator_name} te invitó a «{title}»."
         )
         _create_notification(
             recipient=friend,
             actor=creator,
             kind=InAppNotification.Kind.CHALLENGE_INVITE,
             title="Nueva invitación a una Arena",
-            body=f"{creator_name} te invitó a «{title}».",
-            payload={"arena_id": arena.id},
+            body=invitation_body,
+            payload={
+                "arena_id": arena.id,
+                **({"team": invitee_team} if invitee_team else {}),
+            },
         )
     return arena
 
@@ -1115,7 +1355,14 @@ def cancel_battle_arena(user, arena_id):
 
 
 @transaction.atomic
-def send_arena_nudge(user, arena_id, message, target_participant_id=None):
+def send_arena_nudge(
+    user,
+    arena_id,
+    message,
+    target_participant_id=None,
+    target_scope="ALL",
+    target_user_id=None,
+):
     arena = BattleArena.objects.select_for_update().filter(pk=arena_id).first()
     if arena is None or arena.status != BattleArena.Status.ACTIVE:
         _battle_error(404, "arena_no_encontrada", "No encontramos una Arena activa.")
@@ -1132,6 +1379,25 @@ def send_arena_nudge(user, arena_id, message, target_participant_id=None):
     )
     if sender is None:
         _battle_error(404, "arena_no_encontrada", "No encontramos una Arena activa.")
+    if target_scope not in {"ALL", "ALLY_TEAM", "ENEMY_TEAM"}:
+        _battle_error(400, "destino_invalido", "El destino del ánimo no es válido.")
+    if (
+        target_scope != "ALL"
+        and arena.mode != BattleArena.Mode.SQUAD_WAR
+    ):
+        _battle_error(
+            400,
+            "destino_no_aplicable",
+            "Los destinos por escuadrón solo aplican a Guerras de Escuadrones.",
+        )
+    if (
+        arena.mode == BattleArena.Mode.SQUAD_WAR
+        and sender.team not in {
+            ArenaParticipant.Team.A,
+            ArenaParticipant.Team.B,
+        }
+    ):
+        _battle_error(409, "escuadron_invalido", "No encontramos tu escuadrón.")
     message = (message or "").strip()
     if not message or len(message) > 120:
         _battle_error(
@@ -1156,6 +1422,12 @@ def send_arena_nudge(user, arena_id, message, target_participant_id=None):
         arena=arena,
         status=ArenaParticipant.Status.JOINED,
     ).exclude(user=user)
+    if target_scope == "ALLY_TEAM":
+        recipients = recipients.filter(team=sender.team)
+    elif target_scope == "ENEMY_TEAM":
+        recipients = recipients.filter(
+            team__in=[ArenaParticipant.Team.A, ArenaParticipant.Team.B]
+        ).exclude(team=sender.team)
     if target_participant_id is not None:
         recipient = recipients.filter(pk=target_participant_id).first()
         if recipient is None:
@@ -1165,6 +1437,15 @@ def send_arena_nudge(user, arena_id, message, target_participant_id=None):
                 "El destinatario debe ser otro participante unido a esta Arena.",
             )
         recipients = recipients.filter(pk=recipient.pk)
+    if target_user_id is not None:
+        recipient = recipients.filter(user_id=target_user_id).first()
+        if recipient is None:
+            _battle_error(
+                400,
+                "destinatario_invalido",
+                "El destinatario debe ser otro participante unido a esta Arena.",
+            )
+        recipients = recipients.filter(user_id=recipient.user_id)
     recipients = list(recipients.select_related("user"))
     if not recipients:
         _battle_error(409, "sin_destinatarios", "Aún no hay otro guerrero unido a esta Arena.")
@@ -1180,6 +1461,14 @@ def send_arena_nudge(user, arena_id, message, target_participant_id=None):
         metadata={
             "target_participant_id": target_participant_id,
             "recipient_participant_ids": [recipient.id for recipient in recipients],
+            **(
+                {
+                    "target_scope": target_scope,
+                    "target_user_id": target_user_id,
+                }
+                if arena.mode == BattleArena.Mode.SQUAD_WAR
+                else {}
+            ),
         },
     )
     for recipient in recipients:
@@ -1189,7 +1478,14 @@ def send_arena_nudge(user, arena_id, message, target_participant_id=None):
             kind=InAppNotification.Kind.ARENA_NUDGE,
             title=f"Ánimo en «{arena.title}»",
             body=f"{sender_name}: {message}",
-            payload={"arena_id": arena.id},
+            payload={
+                "arena_id": arena.id,
+                **(
+                    {"target_scope": target_scope}
+                    if arena.mode == BattleArena.Mode.SQUAD_WAR
+                    else {}
+                ),
+            },
         )
     evaluate_and_grant_medals(user, arena=arena)
     return event
@@ -1282,7 +1578,78 @@ def _create_progress_event(arena, participant, delta):
     )
 
 
+def _sync_squad_overtake(arena, participants):
+    statistics = _squad_team_statistics(arena, participants)
+    team_a = statistics["A"]
+    team_b = statistics["B"]
+    leading_team = ""
+    if team_a["avg_score"] > 0 and team_a["avg_score"] > team_b["avg_score"]:
+        leading_team = "A"
+    elif team_b["avg_score"] > 0 and team_b["avg_score"] > team_a["avg_score"]:
+        leading_team = "B"
+    previous_leader = arena.leading_team
+    if leading_team != previous_leader:
+        arena.leading_team = leading_team
+        arena.save(update_fields=["leading_team", "updated_at"])
+    if (
+        not leading_team
+        or previous_leader not in {"A", "B"}
+        or leading_team == previous_leader
+    ):
+        return
+
+    leader_name = (
+        arena.team_a_name if leading_team == "A" else arena.team_b_name
+    )
+    displaced_name = (
+        arena.team_a_name if previous_leader == "A" else arena.team_b_name
+    )
+    leader_members = [
+        participant
+        for participant in participants
+        if participant.team == leading_team
+    ]
+    displaced_members = [
+        participant
+        for participant in participants
+        if participant.team == previous_leader
+    ]
+    actor = min(
+        leader_members,
+        key=lambda participant: (-participant.score, participant.id),
+    )
+    metadata = {
+        "previous_leading_team": previous_leader,
+        "leading_team": leading_team,
+        "team_a_avg_score": team_a["avg_score"],
+        "team_b_avg_score": team_b["avg_score"],
+    }
+    ArenaEvent.objects.create(
+        arena=arena,
+        actor=actor.user,
+        kind=ArenaEvent.Kind.OVERTAKE,
+        message=f"{leader_name} tomó la delantera frente a {displaced_name}.",
+        metadata=metadata,
+    )
+    for participant in displaced_members:
+        _create_notification(
+            recipient=participant.user,
+            actor=actor.user,
+            kind=InAppNotification.Kind.ARENA_OVERTAKE,
+            title="Tomaron la delantera en la Arena",
+            body=f"{leader_name} superó a {displaced_name} en «{arena.title}».",
+            payload={
+                "arena_id": arena.id,
+                "leading_team": leading_team,
+                "displaced_team": previous_leader,
+            },
+        )
+
+
 def _sync_overtake(arena, previous_scores, participants):
+    if arena.mode == BattleArena.Mode.SQUAD_WAR:
+        _sync_squad_overtake(arena, participants)
+        return
     if arena.mode == BattleArena.Mode.COOP_BOSS:
         return
     previous_leaders = sorted(
@@ -1387,9 +1754,25 @@ def _finish_battle_arena(arena, participants, boss_defeated=False):
 
     joined = [p for p in participants if p.status == ArenaParticipant.Status.JOINED]
     winners = []
+    squad_statistics = None
+    squad_winner_team = None
+    squad_mvp_id = None
+    is_underdog_victory = False
     if arena.mode == BattleArena.Mode.COOP_BOSS:
         if boss_defeated:
             winners = joined
+    elif arena.mode == BattleArena.Mode.SQUAD_WAR:
+        squad_statistics = _squad_team_statistics(arena, joined)
+        squad_winner_team = _squad_winner_team(squad_statistics)
+        if squad_statistics["A"]["joined_count"] and squad_statistics["B"]["joined_count"]:
+            squad_mvp_id = _squad_mvp_user_id(joined)
+        if squad_winner_team:
+            winners = [
+                participant
+                for participant in joined
+                if participant.team == squad_winner_team
+            ]
+            is_underdog_victory = squad_statistics[squad_winner_team]["is_underdog"]
     elif joined:
         highest_score = max(p.score for p in joined)
         if highest_score > 0:
@@ -1398,7 +1781,21 @@ def _finish_battle_arena(arena, participants, boss_defeated=False):
 
     for participant in joined:
         is_winner = participant.id in winner_ids
-        if arena.mode == BattleArena.Mode.COOP_BOSS and boss_defeated:
+        if arena.mode == BattleArena.Mode.SQUAD_WAR:
+            both_teams_joined = bool(
+                squad_statistics["A"]["joined_count"]
+                and squad_statistics["B"]["joined_count"]
+            )
+            if not both_teams_joined:
+                xp_earned = 0
+            elif is_winner:
+                multiplier = DIFFICULTY_XP_MULTIPLIERS[arena.difficulty]
+                if is_underdog_victory:
+                    multiplier *= Decimal("1.25")
+                xp_earned = int(Decimal(160) * multiplier)
+            else:
+                xp_earned = 70
+        elif arena.mode == BattleArena.Mode.COOP_BOSS and boss_defeated:
             boss_details = BOSS_CATALOG.get(arena.boss_archetype, {})
             base_xp = 180 + boss_details.get("xp_bonus", 0)
             xp_multiplier = DIFFICULTY_XP_MULTIPLIERS[arena.difficulty]
@@ -1424,7 +1821,40 @@ def _finish_battle_arena(arena, participants, boss_defeated=False):
 
     arena.rewards_granted = True
     arena.save(update_fields=["status", "rewards_granted", "updated_at"])
-    if arena.mode == BattleArena.Mode.COOP_BOSS:
+    if arena.mode == BattleArena.Mode.SQUAD_WAR:
+        both_teams_joined = bool(
+            squad_statistics["A"]["joined_count"]
+            and squad_statistics["B"]["joined_count"]
+        )
+        if not both_teams_joined:
+            message = (
+                "La Guerra de Escuadrones terminó sin participación rival; "
+                "no se otorgaron victorias ni experiencia."
+            )
+            squad_mvp_id = None
+        elif squad_winner_team:
+            winning_team = squad_statistics[squad_winner_team]
+            mvp_name = (
+                get_warrior_profile(
+                    next(p.user for p in joined if p.user_id == squad_mvp_id)
+                ).display_name
+                if squad_mvp_id is not None
+                else "sin MVP"
+            )
+            message = (
+                f"{winning_team['name']} ganó con promedio "
+                f"{winning_team['avg_score']:.1f}. MVP: {mvp_name}."
+            )
+        else:
+            mvp_name = (
+                get_warrior_profile(
+                    next(p.user for p in joined if p.user_id == squad_mvp_id)
+                ).display_name
+                if squad_mvp_id is not None
+                else "sin MVP"
+            )
+            message = f"Guerra de Escuadrones empatada. MVP: {mvp_name}."
+    elif arena.mode == BattleArena.Mode.COOP_BOSS:
         boss_name = BOSS_CATALOG.get(arena.boss_archetype, {}).get(
             "name",
             arena.boss_archetype,
@@ -1454,6 +1884,17 @@ def _finish_battle_arena(arena, participants, boss_defeated=False):
             "boss_defeated": boss_defeated,
             "boss_tier": arena.boss_tier,
             "difficulty": arena.difficulty,
+            **(
+                {
+                    "winner_team": squad_winner_team or "",
+                    "is_underdog_victory": is_underdog_victory,
+                    "mvp_user_id": squad_mvp_id,
+                    "team_a": squad_statistics["A"],
+                    "team_b": squad_statistics["B"],
+                }
+                if squad_statistics is not None
+                else {}
+            ),
         },
     )
     for participant in joined:
@@ -1526,6 +1967,8 @@ def _participant_payload(participant):
     warrior = get_warrior_profile(participant.user)
     return {
         "id": participant.id,
+        "user_id": participant.user_id,
+        "team": participant.team,
         "status": participant.status,
         "score": participant.score,
         "sessions_count": participant.sessions_count,
@@ -1598,6 +2041,17 @@ def battle_arena_payload(arena, viewer, *, include_feed=False):
                 else 100
             ),
         }
+    squad_summary = None
+    if arena.mode == BattleArena.Mode.SQUAD_WAR:
+        squad_statistics = _squad_team_statistics(arena, participants)
+        squad_summary = {
+            "team_a": squad_statistics["A"],
+            "team_b": squad_statistics["B"],
+            "leading_team": arena.leading_team,
+            "mvp_user_id": _squad_mvp_user_id(participants),
+            "is_asymmetric": squad_statistics["is_asymmetric"],
+            "scoring_rule": "average_per_active_warrior",
+        }
     boss_victories = get_warrior_profile(viewer).boss_victories_count
     payload = {
         "id": arena.id,
@@ -1610,6 +2064,7 @@ def battle_arena_payload(arena, viewer, *, include_feed=False):
         "ends_at": arena.ends_at.isoformat() if arena.ends_at else None,
         "days_remaining": days_remaining,
         "boss": boss,
+        "squad_summary": squad_summary,
         "boss_tier": arena.boss_tier,
         "difficulty": arena.difficulty,
         "difficulty_label": arena.get_difficulty_display(),

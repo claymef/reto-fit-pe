@@ -49,6 +49,7 @@ const incomingRequest = {
 }
 const acceptedFriendship = {
   id: 12,
+  user_id: 2,
   status: 'ACCEPTED',
   warrior_profile: {
     display_name: 'Guerrero Dos',
@@ -535,6 +536,150 @@ describe('ArenaPage', () => {
       boss_archetype: 'AMARU',
       difficulty: 'TITAN',
       boss_target_points: 11567,
+    }))
+  })
+
+  it('creates an asymmetric squad war with teams assigned from the preview', async () => {
+    const squadFriends = [
+      acceptedFriendship,
+      ...[3, 4, 5].map((id) => ({
+        ...acceptedFriendship,
+        id: id + 10,
+        user_id: id,
+        warrior_profile: {
+          ...acceptedFriendship.warrior_profile,
+          display_name: `Guerrero ${id}`,
+        },
+      })),
+    ]
+    friendLists.friends = squadFriends
+    renderArena()
+    fireEvent.click(await screen.findByRole('button', { name: 'Crear Reto / Arena' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Crear Reto / Arena' })
+    fireEvent.change(within(dialog).getByLabelText('Nombre de la Arena'), {
+      target: { value: 'Reto de escuadrones' },
+    })
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Guerra de Escuadrones/ }))
+    fireEvent.change(within(dialog).getByLabelText('Escuadrón A · tú'), {
+      target: { value: 'Legión Solar' },
+    })
+    fireEvent.change(within(dialog).getByLabelText('Escuadrón B'), {
+      target: { value: 'Guardianes del Norte' },
+    })
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Bando de Guerrero Dos' }), {
+      target: { value: 'A' },
+    })
+    for (const displayName of ['Guerrero 3', 'Guerrero 4', 'Guerrero 5']) {
+      fireEvent.change(within(dialog).getByRole('combobox', {
+        name: `Bando de ${displayName}`,
+      }), { target: { value: 'B' } })
+    }
+
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      '2 vs 3 · Batalla asimétrica — Puntuación por promedio · +25% XP al bando menor si gana',
+    )
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Crear Arena' }))
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/arena/battles', {
+      title: 'Reto de escuadrones',
+      mode: 'SQUAD_WAR',
+      metric: 'ACTIVE_KCAL',
+      duration_days: 7,
+      team_a_name: 'Legión Solar',
+      team_b_name: 'Guardianes del Norte',
+      team_a_friend_ids: [2],
+      team_b_friend_ids: [3, 4, 5],
+    }))
+  })
+
+  it('renders squad averages, raw totals, underdog status, MVP, and scoped nudges', async () => {
+    const squadParticipants = [
+      { ...duelDetail.participants[0], user_id: 1, team: 'A', score: 100 },
+      {
+        ...duelDetail.participants[1],
+        id: 102,
+        user_id: 2,
+        team: 'A',
+        score: 80,
+        warrior_profile: acceptedFriendship.warrior_profile,
+      },
+      {
+        ...duelDetail.participants[1],
+        id: 103,
+        user_id: 3,
+        team: 'B',
+        score: 60,
+        warrior_profile: {
+          ...acceptedFriendship.warrior_profile,
+          display_name: 'Guerrero Tres',
+        },
+      },
+      {
+        ...duelDetail.participants[1],
+        id: 104,
+        user_id: 4,
+        team: 'B',
+        score: 60,
+        warrior_profile: {
+          ...acceptedFriendship.warrior_profile,
+          display_name: 'Guerrero Cuatro',
+        },
+      },
+    ]
+    battleDetail = {
+      ...duelDetail,
+      mode: 'SQUAD_WAR',
+      viewer_participant_id: 101,
+      participants: squadParticipants,
+      squad_summary: {
+        team_a: {
+          code: 'A',
+          name: 'Legión Carmesí',
+          avg_score: 90,
+          raw_total: 180,
+          joined_count: 2,
+          invited_count: 0,
+          is_underdog: false,
+          is_winner: false,
+        },
+        team_b: {
+          code: 'B',
+          name: 'Guardia Obsidiana',
+          avg_score: 60,
+          raw_total: 240,
+          joined_count: 4,
+          invited_count: 0,
+          is_underdog: true,
+          is_winner: false,
+        },
+        leading_team: 'A',
+        mvp_user_id: 1,
+        is_asymmetric: true,
+        scoring_rule: 'average_per_active_warrior',
+      },
+    }
+    renderArena('/arena?battle=22')
+
+    expect(await screen.findByRole('heading', { name: 'Marcador de la batalla' })).toBeInTheDocument()
+    expect(screen.getAllByText('Legión Carmesí')).toHaveLength(2)
+    expect(screen.getByText(/180 kcal en total/)).toBeInTheDocument()
+    expect(screen.getByText(/240 kcal en total/)).toBeInTheDocument()
+    expect(screen.getByText('Desventaja numérica · +25% XP si gana')).toBeInTheDocument()
+    expect(screen.getByText('MVP')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '¡A entrenar, no te quedes atrás!' }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/arena/battles/22/nudge', {
+      message: '¡A entrenar, no te quedes atrás!',
+      target_scope: 'ALLY_TEAM',
+    }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: '¡Te estoy alcanzando en la Arena!' })).toBeEnabled()
+    })
+    fireEvent.click(screen.getByRole('button', { name: '¡Te estoy alcanzando en la Arena!' }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/arena/battles/22/nudge', {
+      message: '¡Te estoy alcanzando en la Arena!',
+      target_scope: 'ENEMY_TEAM',
     }))
   })
 })

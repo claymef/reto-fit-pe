@@ -9,6 +9,7 @@ const modes = [
   { value: 'DUEL_1V1', label: 'Duelo 1 vs 1', description: 'Un reto directo entre dos amigos.' },
   { value: 'COLISEUM_GROUP', label: 'Coliseo Grupal', description: 'Compite en una tabla de hasta 10 guerreros.' },
   { value: 'COOP_BOSS', label: 'Jefe Cooperativo', description: 'Suma esfuerzos para vencer a un jefe mitológico.' },
+  { value: 'SQUAD_WAR', label: 'Guerra de Escuadrones', description: 'Equipos libres 1v3, 2v4 o 3v5; puntaje justo por promedio.' },
 ]
 const metrics = [
   { value: 'ACTIVE_KCAL', label: 'Calorías de Entreno', description: 'Calorías activas registradas en tus entrenamientos.' },
@@ -101,6 +102,9 @@ function BattleCreateDialog({
   const [metric, setMetric] = useState('ACTIVE_KCAL')
   const [duration, setDuration] = useState(7)
   const [selectedFriendships, setSelectedFriendships] = useState([])
+  const [teamAssignments, setTeamAssignments] = useState({})
+  const [teamAName, setTeamAName] = useState('Legión Carmesí')
+  const [teamBName, setTeamBName] = useState('Guardia Obsidiana')
   const bosses = bossCatalog?.length ? bossCatalog : fallbackBosses
   const [boss, setBoss] = useState('COLOSSUS')
   const [difficulty, setDifficulty] = useState('WARRIOR')
@@ -109,6 +113,21 @@ function BattleCreateDialog({
   const [isSaving, setIsSaving] = useState(false)
   const invitedCount = selectedFriendships.length
   const maxFriends = mode === 'DUEL_1V1' ? 1 : 9
+  const friendUserId = (friendship) => (
+    friendship.user_id
+    ?? friendship.warrior_profile.user_id
+    ?? friendship.id
+  )
+  const teamAFriendIds = friends
+    .filter((friendship) => teamAssignments[friendUserId(friendship)] === 'A')
+    .map(friendUserId)
+  const teamBFriendIds = friends
+    .filter((friendship) => teamAssignments[friendUserId(friendship)] === 'B')
+    .map(friendUserId)
+  const teamACount = 1 + teamAFriendIds.length
+  const teamBCount = teamBFriendIds.length
+  const squadParticipantCount = teamACount + teamBCount
+  const isSquadAsymmetric = teamACount !== teamBCount
   const selectedBoss = bosses.find((item) => item.code === boss) || fallbackBosses[0]
   const suggested = suggestedBossTarget(
     metric,
@@ -134,11 +153,19 @@ function BattleCreateDialog({
   async function createBattle(event) {
     event.preventDefault()
     setError('')
-    if (mode === 'DUEL_1V1' && selectedFriendships.length !== 1) {
+    if (mode === 'SQUAD_WAR') {
+      if (teamBFriendIds.length === 0) {
+        setError('Asigna al menos un amigo al Escuadrón B.')
+        return
+      }
+      if (squadParticipantCount < 3 || squadParticipantCount > 12) {
+        setError('Una Guerra de Escuadrones necesita entre 3 y 12 participantes.')
+        return
+      }
+    } else if (mode === 'DUEL_1V1' && selectedFriendships.length !== 1) {
       setError('Elige exactamente un amigo para el duelo.')
       return
-    }
-    if (selectedFriendships.length < 1 || selectedFriendships.length > maxFriends) {
+    } else if (selectedFriendships.length < 1 || selectedFriendships.length > maxFriends) {
       setError(`Elige entre 1 y ${maxFriends} amigos.`)
       return
     }
@@ -149,7 +176,14 @@ function BattleCreateDialog({
         mode,
         metric,
         duration_days: duration,
-        friendship_ids: selectedFriendships,
+        ...(mode === 'SQUAD_WAR'
+          ? {
+            team_a_name: teamAName.trim(),
+            team_b_name: teamBName.trim(),
+            team_a_friend_ids: teamAFriendIds,
+            team_b_friend_ids: teamBFriendIds,
+          }
+          : { friendship_ids: selectedFriendships }),
         ...(mode === 'COOP_BOSS'
           ? {
             boss_archetype: boss,
@@ -310,8 +344,43 @@ function BattleCreateDialog({
             </div>
           )}
 
+          {mode === 'SQUAD_WAR' && (
+            <section className="arena-squad-setup" aria-label="Configuración de escuadrones">
+              <div className="arena-squad-name-fields">
+                <label>
+                  Escuadrón A · tú
+                  <input
+                    value={teamAName}
+                    onChange={(event) => setTeamAName(event.target.value)}
+                    maxLength={50}
+                    required
+                  />
+                </label>
+                <label>
+                  Escuadrón B
+                  <input
+                    value={teamBName}
+                    onChange={(event) => setTeamBName(event.target.value)}
+                    maxLength={50}
+                    required
+                  />
+                </label>
+              </div>
+              <p className="arena-squad-preview" role="status">
+                <strong>{teamACount} vs {teamBCount}</strong>
+                {' · '}
+                {isSquadAsymmetric ? 'Batalla asimétrica — ' : ''}
+                Puntuación por promedio · +25% XP al bando menor si gana
+              </p>
+            </section>
+          )}
+
           <fieldset className="arena-choice-fieldset">
-            <legend>Invita amigos ({invitedCount}/{maxFriends})</legend>
+            <legend>
+              {mode === 'SQUAD_WAR'
+                ? `Asigna amigos · ${teamACount} vs ${teamBCount}`
+                : `Invita amigos (${invitedCount}/${maxFriends})`}
+            </legend>
             {friends.length === 0 ? (
               <div className="arena-empty-state">
                 <p>Primero necesitas amigos en tu escuadrón para iniciar una Arena.</p>
@@ -324,25 +393,60 @@ function BattleCreateDialog({
                 {friends.map((friendship) => {
                   const warrior = friendship.warrior_profile
                   const checked = selectedFriendships.includes(friendship.id)
+                  const assignment = teamAssignments[friendUserId(friendship)] || ''
                   return (
-                    <label className="arena-friend-picker-option" key={friendship.id}>
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        disabled={!checked && invitedCount >= maxFriends}
-                        onChange={() => toggleFriendship(friendship.id)}
-                      />
-                      <WarriorEmblem
-                        civilization={warrior.civilization}
-                        archetype={warrior.archetype}
-                        level={warrior.level}
-                        size={42}
-                      />
-                      <span>
-                        <strong>{warrior.display_name}</strong>
-                        <small>{civilizationNames[warrior.civilization] || warrior.civilization} · Nivel {warrior.level}</small>
-                      </span>
-                    </label>
+                    <div
+                      className={mode === 'SQUAD_WAR'
+                        ? 'arena-squad-picker-row'
+                        : 'arena-friend-picker-wrapper'}
+                      key={friendship.id}
+                    >
+                      {mode === 'SQUAD_WAR' ? (
+                        <>
+                          <WarriorEmblem
+                            civilization={warrior.civilization}
+                            archetype={warrior.archetype}
+                            level={warrior.level}
+                            size={42}
+                          />
+                          <span>
+                            <strong>{warrior.display_name}</strong>
+                            <small>{civilizationNames[warrior.civilization] || warrior.civilization} · Nivel {warrior.level}</small>
+                          </span>
+                          <select
+                            aria-label={`Bando de ${warrior.display_name}`}
+                            value={assignment}
+                            onChange={(event) => setTeamAssignments((current) => ({
+                              ...current,
+                              [friendUserId(friendship)]: event.target.value,
+                            }))}
+                          >
+                            <option value="">— No entra</option>
+                            <option value="A">Bando A</option>
+                            <option value="B">Bando B</option>
+                          </select>
+                        </>
+                      ) : (
+                        <label className="arena-friend-picker-option">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={!checked && invitedCount >= maxFriends}
+                            onChange={() => toggleFriendship(friendship.id)}
+                          />
+                          <WarriorEmblem
+                            civilization={warrior.civilization}
+                            archetype={warrior.archetype}
+                            level={warrior.level}
+                            size={42}
+                          />
+                          <span>
+                            <strong>{warrior.display_name}</strong>
+                            <small>{civilizationNames[warrior.civilization] || warrior.civilization} · Nivel {warrior.level}</small>
+                          </span>
+                        </label>
+                      )}
+                    </div>
                   )
                 })}
               </div>
@@ -395,6 +499,11 @@ function ArenaCard({ arena, invitation, onOpen, onInviteAction, onCancel }) {
               {statusLabel}
             </span>
             <span className="arena-mode-badge arena-mode-badge--metric">{metricNames[arena.metric]}</span>
+            {arena.mode === 'SQUAD_WAR' && arena.squad_summary && (
+              <span className="arena-mode-badge arena-squad-badge">
+                Escuadrones · {arena.squad_summary.team_a.joined_count} vs {arena.squad_summary.team_b.joined_count}
+              </span>
+            )}
             {arena.mode === 'COOP_BOSS' && arena.difficulty && (
               <span className="arena-mode-badge arena-difficulty-badge">
                 {difficultyLabels[arena.difficulty] || arena.difficulty}
@@ -437,6 +546,19 @@ function ArenaCard({ arena, invitation, onOpen, onInviteAction, onCancel }) {
               </span>
             </div>
           )}
+          {arena.squad_summary && (
+            <div className="arena-squad-card-summary">
+              <div>
+                <strong>{arena.squad_summary.team_a.name}</strong>
+                <span>{numberFormat.format(arena.squad_summary.team_a.avg_score)} prom. · {numberFormat.format(arena.squad_summary.team_a.raw_total)} total</span>
+              </div>
+              <span aria-hidden="true">VS</span>
+              <div>
+                <strong>{arena.squad_summary.team_b.name}</strong>
+                <span>{numberFormat.format(arena.squad_summary.team_b.avg_score)} prom. · {numberFormat.format(arena.squad_summary.team_b.raw_total)} total</span>
+              </div>
+            </div>
+          )}
         </div>
       </div>
       <div className="arena-battle-card-actions">
@@ -476,6 +598,119 @@ function ArenaCard({ arena, invitation, onOpen, onInviteAction, onCancel }) {
         )}
       </div>
     </article>
+  )
+}
+
+function SquadWarBoard({ arena, participants }) {
+  const summary = arena.squad_summary
+  if (!summary) return null
+
+  const totalAverage = summary.team_a.avg_score + summary.team_b.avg_score
+  const teamAWidth = totalAverage > 0
+    ? (summary.team_a.avg_score / totalAverage) * 100
+    : 50
+  const teams = [
+    { code: 'A', details: summary.team_a },
+    { code: 'B', details: summary.team_b },
+  ]
+
+  return (
+    <section className="arena-squad-board" aria-labelledby="arena-squad-board-heading">
+      <header className="arena-squad-board-heading">
+        <div>
+          <p className="arena-kicker">Guerra de Escuadrones · promedio por guerrero</p>
+          <h3 id="arena-squad-board-heading">Marcador de la batalla</h3>
+        </div>
+        {summary.leading_team && (
+          <span className={`arena-squad-leading arena-squad-leading--${summary.leading_team.toLowerCase()}`}>
+            Lidera: {summary.leading_team === 'A' ? summary.team_a.name : summary.team_b.name}
+          </span>
+        )}
+      </header>
+      <div className="arena-squad-scoreboard">
+        {teams.map(({ code, details }) => (
+          <article
+            className={`arena-squad-scorecard arena-squad-scorecard--${code.toLowerCase()} ${details.is_winner ? 'is-winner' : ''}`}
+            key={code}
+          >
+            <div className="arena-squad-scorecard-title">
+              <span>Escuadrón {code}</span>
+              {details.is_winner && <strong>Victoria</strong>}
+            </div>
+            <h4>{details.name}</h4>
+            <strong className="arena-squad-average">
+              {numberFormat.format(details.avg_score)}
+              <small>promedio</small>
+            </strong>
+            <p>
+              {details.joined_count} {details.joined_count === 1 ? 'activo' : 'activos'}
+              {' · '}{numberFormat.format(details.raw_total)} {scoreUnit(arena.metric)} en total
+            </p>
+            {summary.is_asymmetric && details.is_underdog && (
+              <span className="arena-squad-underdog">
+                Desventaja numérica · +25% XP si gana
+              </span>
+            )}
+          </article>
+        ))}
+      </div>
+      <div
+        className="arena-squad-tug-track"
+        role="img"
+        aria-label={`Promedio: ${summary.team_a.name} ${numberFormat.format(summary.team_a.avg_score)} a ${summary.team_b.name} ${numberFormat.format(summary.team_b.avg_score)}`}
+      >
+        <span className="arena-squad-tug-team-a" style={{ width: `${teamAWidth}%` }} />
+      </div>
+      <div className="arena-squad-rosters">
+        {teams.map(({ code, details }) => {
+          const roster = participants
+            .filter((participant) => (
+              participant.team === code && participant.status !== 'DECLINED'
+            ))
+            .sort((left, right) => right.score - left.score || left.id - right.id)
+          return (
+            <section
+              className={`arena-squad-roster arena-squad-roster--${code.toLowerCase()}`}
+              aria-labelledby={`squad-roster-${code}`}
+              key={code}
+            >
+              <header>
+                <h4 id={`squad-roster-${code}`}>{details.name}</h4>
+                <span>{details.joined_count} activos · {details.invited_count} invitados</span>
+              </header>
+              {roster.map((participant) => {
+                const warrior = participant.warrior_profile
+                const isMvp = participant.user_id === summary.mvp_user_id
+                return (
+                  <article className="arena-squad-roster-player" key={participant.id}>
+                    <WarriorEmblem
+                      civilization={warrior.civilization}
+                      archetype={warrior.archetype}
+                      level={warrior.level}
+                      size={42}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <strong>{warrior.display_name}</strong>
+                      <small>
+                        Nivel {warrior.level}
+                        {participant.status === 'INVITED' ? ' · Invitado' : ''}
+                      </small>
+                    </div>
+                    {isMvp && <span className="arena-squad-mvp">MVP</span>}
+                    <strong className="arena-squad-player-score">
+                      {numberFormat.format(participant.score)} {scoreUnit(arena.metric)}
+                    </strong>
+                  </article>
+                )
+              })}
+              {roster.length === 0 && (
+                <p className="arena-squad-roster-empty">Aún no hay guerreros en este escuadrón.</p>
+              )}
+            </section>
+          )
+        })}
+      </div>
+    </section>
   )
 }
 
@@ -536,13 +771,16 @@ function BattleDetail({ arenaId, onBack }) {
   const rival = joined.find((participant) => participant.id !== viewer?.id)
   const maxScore = Math.max(1, ...joined.map((participant) => participant.score))
 
-  async function sendNudge(message) {
+  async function sendNudge(message, targetScope = 'ALL') {
     setError('')
     setFeedback('')
     setIsSendingNudge(true)
     try {
       await api.post(`/arena/battles/${arenaId}/nudge`, {
         message,
+        ...(arena.mode === 'SQUAD_WAR' && targetScope !== 'ALL'
+          ? { target_scope: targetScope }
+          : {}),
         ...(targetParticipant !== 'all'
           ? { target_participant_id: Number(targetParticipant) }
           : {}),
@@ -773,6 +1011,10 @@ function BattleDetail({ arenaId, onBack }) {
         </section>
       )}
 
+      {arena.mode === 'SQUAD_WAR' && (
+        <SquadWarBoard arena={arena} participants={arena.participants} />
+      )}
+
       {arena.status === 'ACTIVE' && joined.length > 1 && (
         <section className="arena-nudge-panel" aria-labelledby="arena-nudge-heading">
           <div className="arena-section-heading">
@@ -780,32 +1022,67 @@ function BattleDetail({ arenaId, onBack }) {
               <p className="arena-kicker">Un toque basta</p>
               <h3 id="arena-nudge-heading">Barra de aliento</h3>
             </div>
-            <select
-              aria-label="Destinatario del ánimo"
-              value={targetParticipant}
-              onChange={(event) => setTargetParticipant(event.target.value)}
-            >
-              <option value="all">Toda la escuadra</option>
-              {joined.filter((participant) => participant.id !== viewer?.id).map((participant) => (
-                <option value={participant.id} key={participant.id}>
-                  {participant.warrior_profile.display_name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="arena-nudge-presets">
-            {presets.map((preset) => (
-              <button
-                type="button"
-                className="arena-nudge-chip"
-                key={preset}
-                disabled={isSendingNudge}
-                onClick={() => sendNudge(preset)}
+            {arena.mode !== 'SQUAD_WAR' && (
+              <select
+                aria-label="Destinatario del ánimo"
+                value={targetParticipant}
+                onChange={(event) => setTargetParticipant(event.target.value)}
               >
-                {preset}
-              </button>
-            ))}
+                <option value="all">Toda la escuadra</option>
+                {joined.filter((participant) => participant.id !== viewer?.id).map((participant) => (
+                  <option value={participant.id} key={participant.id}>
+                    {participant.warrior_profile.display_name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
+          {arena.mode === 'SQUAD_WAR' ? (
+            <div className="arena-squad-nudge-groups">
+              <section>
+                <h4>Alentar a mi escuadrón</h4>
+                {presets.slice(0, 2).map((preset) => (
+                  <button
+                    type="button"
+                    className="arena-nudge-chip"
+                    key={preset}
+                    disabled={isSendingNudge}
+                    onClick={() => sendNudge(preset, 'ALLY_TEAM')}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </section>
+              <section>
+                <h4>Provocar al rival</h4>
+                {presets.slice(2).map((preset) => (
+                  <button
+                    type="button"
+                    className="arena-nudge-chip"
+                    key={preset}
+                    disabled={isSendingNudge}
+                    onClick={() => sendNudge(preset, 'ENEMY_TEAM')}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </section>
+            </div>
+          ) : (
+            <div className="arena-nudge-presets">
+              {presets.map((preset) => (
+                <button
+                  type="button"
+                  className="arena-nudge-chip"
+                  key={preset}
+                  disabled={isSendingNudge}
+                  onClick={() => sendNudge(preset)}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+          )}
           <p className="arena-field-hint">Puedes enviar un ánimo por Arena cada 15 minutos.</p>
         </section>
       )}

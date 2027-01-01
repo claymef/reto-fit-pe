@@ -71,7 +71,7 @@ class FriendRequestIn(Schema):
 
 class BattleCreateIn(Schema):
     title: str = Field(..., min_length=1, max_length=100)
-    mode: Literal["DUEL_1V1", "COLISEUM_GROUP", "COOP_BOSS"]
+    mode: Literal["DUEL_1V1", "COLISEUM_GROUP", "COOP_BOSS", "SQUAD_WAR"]
     metric: Literal[
         "ACTIVE_KCAL",
         "CALORIE_PRECISION",
@@ -79,7 +79,11 @@ class BattleCreateIn(Schema):
         "CONSISTENCY_DAYS",
     ]
     duration_days: Literal[3, 7, 14, 30]
-    friendship_ids: list[int] = Field(..., min_length=1, max_length=9)
+    friendship_ids: list[int] = Field(default_factory=list, max_length=9)
+    team_a_friend_ids: list[int] = Field(default_factory=list, max_length=11)
+    team_b_friend_ids: list[int] = Field(default_factory=list, max_length=11)
+    team_a_name: str | None = Field(None, max_length=50)
+    team_b_name: str | None = Field(None, max_length=50)
     boss_archetype: Literal[
         "COLOSSUS",
         "MINOTAUR",
@@ -99,6 +103,8 @@ class BattleCreateIn(Schema):
 class ArenaNudgeIn(Schema):
     message: str = Field(..., min_length=1, max_length=120)
     target_participant_id: int | None = None
+    target_user_id: int | None = None
+    target_scope: Literal["ALL", "ALLY_TEAM", "ENEMY_TEAM"] = "ALL"
 
 
 class PushSubscriptionKeysIn(Schema):
@@ -490,7 +496,9 @@ def post_arena_nudge(request: HttpRequest, arena_id: int, payload: ArenaNudgeIn)
             request.auth,
             arena_id,
             payload.message,
-            payload.target_participant_id,
+            target_participant_id=payload.target_participant_id,
+            target_scope=payload.target_scope,
+            target_user_id=payload.target_user_id,
         )
     except ArenaServiceError as exc:
         return _service_error_response(exc)

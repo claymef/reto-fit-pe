@@ -4391,6 +4391,415 @@ button:disabled {
   }
 }
 
+.arena-squad-setup {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--surface-soft);
+  padding: 12px;
+}
+
+.arena-squad-name-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.arena-squad-preview {
+  border: 1px solid var(--energy-border);
+  border-radius: 11px;
+  background: var(--energy-soft);
+  padding: 9px 11px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.arena-squad-preview strong {
+  color: var(--energy);
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.arena-squad-picker-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-soft);
+  padding: 7px 9px;
+}
+
+.arena-squad-picker-row > span {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.arena-squad-picker-row strong {
+  overflow-wrap: anywhere;
+  font-size: 10px;
+}
+
+.arena-squad-picker-row small {
+  color: var(--text-secondary);
+  font-size: 9px;
+}
+
+.arena-squad-picker-row select {
+  width: auto;
+  min-width: 102px;
+  min-height: 38px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--input-surface);
+  padding: 0 8px;
+  color: var(--text-primary);
+  font-size: 10px;
+}
+
+.arena-squad-badge {
+  border-color: var(--training-border);
+  background: var(--training-soft);
+  color: var(--training);
+}
+
+.arena-squad-card-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.arena-squad-card-summary > div {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.arena-squad-card-summary > div:last-child {
+  text-align: right;
+}
+
+.arena-squad-card-summary strong {
+  overflow-wrap: anywhere;
+  font-size: 10px;
+}
+
+.arena-squad-card-summary span {
+  color: var(--text-secondary);
+  font-size: 9px;
+}
+
+.arena-squad-board {
+  display: grid;
+  gap: 13px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background:
+    radial-gradient(circle at 50% 0, var(--energy-soft), transparent 16rem),
+    var(--surface);
+  padding: 16px;
+}
+
+.arena-squad-board-heading,
+.arena-squad-roster > header {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.arena-squad-board-heading h3 {
+  margin-top: 4px;
+  font-size: 15px;
+  font-weight: 850;
+}
+
+.arena-squad-leading {
+  max-width: 48%;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--energy-border);
+  border-radius: 999px;
+  background: var(--energy-soft);
+  padding: 5px 9px;
+  color: var(--energy);
+  font-size: 9px;
+  font-weight: 850;
+  text-align: center;
+}
+
+.arena-squad-scoreboard {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.arena-squad-scorecard {
+  display: grid;
+  min-width: 0;
+  justify-items: start;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--surface-soft);
+  padding: 12px;
+}
+
+.arena-squad-scorecard--a {
+  --squad-team-color: var(--training);
+  --squad-team-soft: var(--training-soft);
+  --squad-team-border: var(--training-border);
+}
+
+.arena-squad-scorecard--b {
+  --squad-team-color: var(--energy);
+  --squad-team-soft: var(--energy-soft);
+  --squad-team-border: var(--energy-border);
+}
+
+.arena-squad-scorecard.is-winner {
+  border-color: var(--squad-team-border);
+  background:
+    linear-gradient(140deg, var(--squad-team-soft), transparent 70%),
+    var(--surface-soft);
+}
+
+.arena-squad-scorecard-title {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--squad-team-color);
+  font-size: 9px;
+  font-weight: 850;
+}
+
+.arena-squad-scorecard-title strong {
+  border-radius: 999px;
+  background: var(--squad-team-soft);
+  padding: 3px 6px;
+  font-size: 8px;
+}
+
+.arena-squad-scorecard h4 {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.arena-squad-average {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  color: var(--squad-team-color);
+  font-family: var(--font-display);
+  font-size: clamp(24px, 5vw, 36px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.arena-squad-average small {
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.arena-squad-scorecard > p {
+  color: var(--text-secondary);
+  font-size: 9px;
+}
+
+.arena-squad-underdog {
+  border: 1px solid var(--carbs-border);
+  border-radius: 999px;
+  background: var(--carbs-soft);
+  padding: 4px 7px;
+  color: var(--carbs);
+  font-size: 8px;
+  font-weight: 800;
+}
+
+.arena-squad-tug-track {
+  position: relative;
+  height: 11px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--energy);
+}
+
+.arena-squad-tug-track::after {
+  position: absolute;
+  inset: -2px auto -2px 50%;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--surface);
+  content: "";
+}
+
+.arena-squad-tug-team-a {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--training);
+  transition: width 180ms ease;
+}
+
+.arena-squad-rosters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px;
+}
+
+.arena-squad-roster {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--surface-soft);
+  padding: 11px;
+}
+
+.arena-squad-roster > header {
+  align-items: flex-start;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 7px;
+}
+
+.arena-squad-roster > header h4 {
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.arena-squad-roster > header span {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  font-size: 8px;
+  text-align: right;
+}
+
+.arena-squad-roster-player {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+  padding: 6px;
+}
+
+.arena-squad-roster-player > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.arena-squad-roster-player > div > strong {
+  overflow-wrap: anywhere;
+  font-size: 9px;
+}
+
+.arena-squad-roster-player > div > small {
+  color: var(--text-secondary);
+  font-size: 8px;
+}
+
+.arena-squad-mvp {
+  border: 1px solid var(--carbs-border);
+  border-radius: 999px;
+  background: var(--carbs-soft);
+  padding: 3px 6px;
+  color: var(--carbs);
+  font-size: 8px;
+  font-weight: 900;
+}
+
+.arena-squad-player-score {
+  flex: 0 0 auto;
+  color: var(--energy);
+  font-size: 8px;
+  text-align: right;
+}
+
+.arena-squad-roster-empty {
+  color: var(--text-secondary);
+  font-size: 9px;
+}
+
+.arena-squad-nudge-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.arena-squad-nudge-groups > section {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-soft);
+  padding: 10px;
+}
+
+.arena-squad-nudge-groups h4 {
+  width: 100%;
+  font-size: 10px;
+  font-weight: 850;
+}
+
+@media (max-width: 640px) {
+  .arena-squad-name-fields,
+  .arena-squad-scoreboard,
+  .arena-squad-rosters,
+  .arena-squad-nudge-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .arena-squad-board {
+    padding: 12px;
+  }
+
+  .arena-squad-picker-row {
+    flex-wrap: wrap;
+  }
+
+  .arena-squad-picker-row > span {
+    flex-basis: calc(100% - 58px);
+  }
+
+  .arena-squad-picker-row > select {
+    width: 100%;
+  }
+
+  .arena-squad-board-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .arena-squad-leading {
+    max-width: 100%;
+  }
+}
+
 .arena-boss-emblem {
   display: block;
   flex: 0 0 auto;

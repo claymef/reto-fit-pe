@@ -228,6 +228,7 @@ class BattleArena(models.Model):
         DUEL_1V1 = "DUEL_1V1", "Duelo 1 vs 1"
         COLISEUM_GROUP = "COLISEUM_GROUP", "Coliseo grupal"
         COOP_BOSS = "COOP_BOSS", "Jefe cooperativo"
+        SQUAD_WAR = "SQUAD_WAR", "Guerra de Escuadrones"
 
     class Metric(models.TextChoices):
         ACTIVE_KCAL = "ACTIVE_KCAL", "Calorías activas"
@@ -262,6 +263,10 @@ class BattleArena(models.Model):
         BEAST = "BEAST", "Bestia"
         GOD = "GOD", "Nivel Dios"
 
+    class Team(models.TextChoices):
+        A = "A", "Escuadrón A"
+        B = "B", "Escuadrón B"
+
     title = models.CharField(max_length=100)
     creator = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -288,6 +293,22 @@ class BattleArena(models.Model):
         max_length=8,
         choices=BossTier.choices,
         default=BossTier.BEAST,
+    )
+    team_a_name = models.CharField(
+        max_length=50,
+        blank=True,
+        default="Legión Carmesí",
+    )
+    team_b_name = models.CharField(
+        max_length=50,
+        blank=True,
+        default="Guardia Obsidiana",
+    )
+    leading_team = models.CharField(
+        max_length=1,
+        choices=[("", "Sin liderato"), *Team.choices],
+        blank=True,
+        default="",
     )
     boss_target_points = models.PositiveIntegerField(default=0)
     rewards_granted = models.BooleanField(default=False)
@@ -336,6 +357,11 @@ class ArenaParticipant(models.Model):
         JOINED = "JOINED", "Unido"
         DECLINED = "DECLINED", "Rechazado"
 
+    class Team(models.TextChoices):
+        NONE = "", "Sin equipo"
+        A = "A", "Escuadrón A"
+        B = "B", "Escuadrón B"
+
     arena = models.ForeignKey(
         BattleArena,
         on_delete=models.CASCADE,
@@ -348,6 +374,12 @@ class ArenaParticipant(models.Model):
     )
     status = models.CharField(
         max_length=10, choices=Status.choices, default=Status.INVITED
+    )
+    team = models.CharField(
+        max_length=1,
+        choices=Team.choices,
+        blank=True,
+        default=Team.NONE,
     )
     score = models.FloatField(default=0, validators=[MinValueValidator(0)])
     sessions_count = models.PositiveIntegerField(default=0)
