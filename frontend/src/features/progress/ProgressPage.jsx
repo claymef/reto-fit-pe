@@ -61,13 +61,13 @@ export function ProgressPage() {
     <main className="mx-auto min-h-screen max-w-5xl px-4 py-5 sm:px-8 sm:py-8">
       <header className="page-brand-header mb-6 flex items-center justify-between gap-3">
         <Link to="/" className="flex items-center gap-3">
-          <span className="grid size-11 place-items-center rounded-2xl bg-[#176b49] text-white"><Activity size={21} /></span>
+          <span className="grid size-11 place-items-center rounded-2xl bg-energy"><Activity size={21} /></span>
           <span><span className="block text-base font-bold text-stone-900">RetoFit PE</span><span className="block text-xs text-stone-500">Progreso de peso</span></span>
         </Link>
         <Link to="/" className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm text-stone-600"><ArrowLeft size={16} /> Panel diario</Link>
       </header>
 
-      <section className="mb-5 rounded-[1.75rem] bg-[#174b36] p-5 text-white sm:p-7">
+      <section className="mb-5 rounded-[1.75rem] bg-hero-surface p-5 text-white sm:p-7">
         <p className="text-xs font-bold uppercase tracking-[0.17em] text-lime-200">Tu historial</p>
         <h1 className="mt-2 text-2xl font-semibold sm:text-3xl">Registra tu progreso</h1>
         <p className="mt-2 text-sm text-white/75">El pesaje más reciente actualiza tu peso actual y las metas relacionadas.</p>
@@ -88,7 +88,7 @@ export function ProgressPage() {
                 {[...weighIns].reverse().map((weighIn) => (
                   <li key={weighIn.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
                     <div className="flex items-center gap-3">
-                      <span className="grid size-9 place-items-center rounded-xl bg-green-50 text-[#176b49]"><Scale size={17} /></span>
+                      <span className="grid size-9 place-items-center rounded-xl bg-green-50 text-accent"><Scale size={17} /></span>
                       <div><p className="text-sm font-semibold text-stone-800">{weightFormat.format(weighIn.weight_kg)} kg</p><p className="text-xs text-stone-500">{weighIn.date}</p></div>
                     </div>
                     <div className="flex gap-2">
@@ -105,7 +105,7 @@ export function ProgressPage() {
         <section className="h-fit rounded-2xl border border-stone-100 bg-white p-4 sm:p-5">
           <div className="mb-4 flex items-start justify-between gap-3">
             <div><h2 className="font-semibold text-stone-900">{editingWeighIn ? 'Editar pesaje' : 'Nuevo pesaje'}</h2><p className="mt-1 text-xs text-stone-500">Registra el peso medido y su fecha.</p></div>
-            {!editorOpen && <button type="button" onClick={() => { setEditingWeighIn(null); setEditorOpen(true) }} className="rounded-xl bg-[#176b49] px-3 py-2 text-xs font-semibold text-white">+ Agregar</button>}
+            {!editorOpen && <button type="button" onClick={() => { setEditingWeighIn(null); setEditorOpen(true) }} className="rounded-xl bg-energy px-3 py-2 text-xs font-semibold">+ Agregar</button>}
           </div>
           {(editorOpen || weighIns.length === 0) && (
             <WeighInForm

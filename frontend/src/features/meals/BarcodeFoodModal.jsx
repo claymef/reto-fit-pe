@@ -310,7 +310,7 @@ export function BarcodeFoodModal({ onAddFood, onRegisterFoodNow }) {
         <button
           type="button"
           onClick={isCameraOn ? stopScanner : startCamera}
-          className="inline-flex items-center gap-2 rounded-xl bg-[#176b49] px-3 py-2 text-xs font-semibold text-white"
+          className="inline-flex items-center gap-2 rounded-xl bg-energy px-3 py-2 text-xs font-semibold"
         >
           <Camera size={15} /> {isCameraOn ? 'Detener cámara' : 'Escanear con cámara'}
         </button>
@@ -352,7 +352,7 @@ export function BarcodeFoodModal({ onAddFood, onRegisterFoodNow }) {
 
       {lookup?.status === 'found_local' && (
         <article className="rounded-xl border border-green-100 bg-green-50 p-3">
-          <p className="text-xs font-semibold text-[#176b49]">Producto encontrado en tu catálogo</p>
+          <p className="text-xs font-semibold text-accent">Producto encontrado en tu catálogo</p>
           <p className="mt-1 text-sm font-semibold text-stone-800">{lookup.food.name}</p>
           <p className="mt-1 text-xs text-stone-600">
             {format.format(lookup.food.calories_kcal)} kcal / 100 g · {lookup.food.brand || 'Sin marca'}
@@ -381,8 +381,8 @@ export function BarcodeFoodModal({ onAddFood, onRegisterFoodNow }) {
             g/ml
           </label>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" onClick={() => onAddFood({ ...lookup.food, default_portion_grams: Number(localGrams) })} className="rounded-lg bg-[#176b49] px-3 py-2 text-xs font-semibold text-white">Agregar a la comida</button>
-            <button type="button" disabled={isSaving} onClick={() => registerLocalNow(lookup.food)} className="rounded-lg border border-green-200 px-3 py-2 text-xs font-semibold text-[#176b49] disabled:opacity-50">Registrar comida ahora</button>
+            <button type="button" onClick={() => onAddFood({ ...lookup.food, default_portion_grams: Number(localGrams) })} className="rounded-lg bg-energy px-3 py-2 text-xs font-semibold">Agregar a la comida</button>
+            <button type="button" disabled={isSaving} onClick={() => registerLocalNow(lookup.food)} className="rounded-lg border border-green-200 px-3 py-2 text-xs font-semibold text-accent disabled:opacity-50">Registrar comida ahora</button>
           </div>
         </article>
       )}
@@ -463,10 +463,10 @@ export function BarcodeFoodModal({ onAddFood, onRegisterFoodNow }) {
             Vista previa por 100 g/ml: {format.format((Number(draft.calories_kcal) || 0) * factor)} kcal · P {format.format((Number(draft.protein_g) || 0) * factor)} g · C {format.format((Number(draft.carbs_g) || 0) * factor)} g · G {format.format((Number(draft.fat_g) || 0) * factor)} g · Azúcares {format.format((Number(draft.sugars_g) || 0) * factor)} g
           </p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={isSaving} onClick={() => saveProduct(false)} className="rounded-lg bg-[#176b49] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+            <button type="button" disabled={isSaving} onClick={() => saveProduct(false)} className="rounded-lg bg-energy px-3 py-2 text-xs font-semibold disabled:opacity-50">
               {isSaving ? 'Guardando…' : draft.id ? 'Actualizar producto' : 'Guardar en catálogo'}
             </button>
-            <button type="button" disabled={isSaving} onClick={() => saveProduct(true)} className="rounded-lg border border-green-200 px-3 py-2 text-xs font-semibold text-[#176b49] disabled:opacity-50">
+            <button type="button" disabled={isSaving} onClick={() => saveProduct(true)} className="rounded-lg border border-green-200 px-3 py-2 text-xs font-semibold text-accent disabled:opacity-50">
               Guardar y registrar ahora
             </button>
           </div>
@@ -487,7 +487,7 @@ export function BarcodeFoodModal({ onAddFood, onRegisterFoodNow }) {
             </div>
             <button type="button" aria-label={`Editar ${food.name}`} onClick={() => setDraft(draftFromFood(food))} className="grid size-8 place-items-center rounded-lg text-stone-400 hover:bg-stone-100"><Pencil size={14} /></button>
             <button type="button" aria-label={`Eliminar ${food.name}`} onClick={() => removeProduct(food)} className="grid size-8 place-items-center rounded-lg text-stone-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 size={14} /></button>
-            <button type="button" onClick={() => onAddFood(food)} className="rounded-lg bg-green-50 px-2.5 py-1.5 text-xs font-semibold text-[#176b49]">Agregar</button>
+            <button type="button" onClick={() => onAddFood(food)} className="rounded-lg bg-green-50 px-2.5 py-1.5 text-xs font-semibold text-accent">Agregar</button>
           </article>
         ))}
         {!ownProducts.length && <p className="text-xs text-stone-500">Tus productos guardados aparecerán aquí.</p>}

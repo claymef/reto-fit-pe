@@ -40,7 +40,7 @@ function initialValues(profile) {
 }
 
 function ProfileField({ field, value, onChange }) {
-  const inputClass = 'mt-2 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-3 text-sm text-stone-800 outline-none transition focus:border-[#3d956a] focus:ring-4 focus:ring-green-900/5'
+  const inputClass = 'mt-2 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-3 text-sm text-stone-800 outline-none transition focus-accent'
   return (
     <label className={`block text-sm font-medium text-stone-700 ${field.span ? 'sm:col-span-2' : ''}`}>
       {field.label}
@@ -116,7 +116,7 @@ export function ProfileForm({ profile }) {
     <main className="mx-auto min-h-screen max-w-6xl px-4 py-5 sm:px-8 sm:py-8">
       <header className="page-brand-header mb-7 flex items-center justify-between gap-4">
         <Link to="/profile" className="flex items-center gap-3">
-          <span className="grid size-11 place-items-center rounded-2xl bg-[#176b49] text-white"><Activity size={21} /></span>
+          <span className="grid size-11 place-items-center rounded-2xl bg-energy"><Activity size={21} /></span>
           <span>
             <span className="block text-base font-bold tracking-tight text-stone-900">RetoFit PE</span>
             <span className="block text-xs text-stone-500">Tu progreso, a tu ritmo</span>
@@ -135,7 +135,7 @@ export function ProfileForm({ profile }) {
         </div>
       </header>
 
-      <section className="mb-6 overflow-hidden rounded-[1.75rem] bg-[#174b36] p-6 text-white sm:p-8">
+      <section className="mb-6 overflow-hidden rounded-[1.75rem] bg-hero-surface p-6 text-white sm:p-8">
         <p className="text-xs font-bold uppercase tracking-[0.17em] text-lime-200">Tu punto de partida</p>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Hola, {profile?.full_name || 'bienvenido'} <span aria-hidden="true">🌿</span></h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-white/75">Cuéntanos un poco sobre ti. Usaremos esta información para personalizar tus metas y recomendaciones.</p>
@@ -144,7 +144,7 @@ export function ProfileForm({ profile }) {
       <div className="grid gap-6 lg:grid-cols-[1.3fr_0.7fr]">
         <section className="rounded-[1.75rem] border border-stone-100 bg-white p-5 shadow-sm sm:p-7">
           <div className="mb-6 flex items-start gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-green-50 text-[#176b49]"><UserRound size={19} /></span>
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-green-50 text-accent"><UserRound size={19} /></span>
             <div>
               <h2 className="font-semibold text-stone-900">Tu perfil</h2>
               <p className="mt-1 text-xs leading-5 text-stone-500">Tus datos personales se mantienen privados en tu cuenta.</p>
@@ -157,16 +157,16 @@ export function ProfileForm({ profile }) {
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <label className="block text-sm font-medium text-stone-700">
                 Alergias o restricciones
-                <textarea className="mt-2 min-h-24 w-full resize-y rounded-xl border border-stone-200 bg-white px-3.5 py-3 text-sm outline-none transition focus:border-[#3d956a] focus:ring-4 focus:ring-green-900/5" maxLength={2000} value={values.allergies_restrictions} onChange={(event) => updateValue('allergies_restrictions', event.target.value)} placeholder="Por ejemplo: maní, lactosa o ninguna" />
+                <textarea className="mt-2 min-h-24 w-full resize-y rounded-xl border border-stone-200 bg-white px-3.5 py-3 text-sm outline-none transition focus-accent" maxLength={2000} value={values.allergies_restrictions} onChange={(event) => updateValue('allergies_restrictions', event.target.value)} placeholder="Por ejemplo: maní, lactosa o ninguna" />
               </label>
               <label className="block text-sm font-medium text-stone-700">
                 Cuéntanos sobre tu rutina
-                <textarea className="mt-2 min-h-24 w-full resize-y rounded-xl border border-stone-200 bg-white px-3.5 py-3 text-sm outline-none transition focus:border-[#3d956a] focus:ring-4 focus:ring-green-900/5" maxLength={4000} value={values.routine_notes} onChange={(event) => updateValue('routine_notes', event.target.value)} placeholder="Horarios, actividades y detalles que debamos considerar" />
+                <textarea className="mt-2 min-h-24 w-full resize-y rounded-xl border border-stone-200 bg-white px-3.5 py-3 text-sm outline-none transition focus-accent" maxLength={4000} value={values.routine_notes} onChange={(event) => updateValue('routine_notes', event.target.value)} placeholder="Horarios, actividades y detalles que debamos considerar" />
               </label>
             </div>
             {error && <p role="alert" className="mt-5 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
             {success && <p role="status" className="mt-5 rounded-xl bg-green-50 px-4 py-3 text-sm text-green-800">{success}</p>}
-            <button disabled={isSaving} className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#176b49] px-5 py-3.5 text-sm font-semibold text-white transition hover:bg-[#12583c] disabled:cursor-wait disabled:opacity-65 sm:w-auto">
+            <button disabled={isSaving} className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-energy px-5 py-3.5 text-sm font-semibold transition hover-energy disabled:cursor-wait disabled:opacity-65 sm:w-auto">
               <Save size={17} /> {isSaving ? 'Guardando…' : 'Guardar perfil'}
             </button>
           </form>
@@ -178,9 +178,9 @@ export function ProfileForm({ profile }) {
             <p className="mb-5 mt-1 text-xs leading-5 text-stone-500">Se calculan automáticamente cuando guardas tu perfil.</p>
             <ProfileGoals profile={profile} />
           </section>
-          <section className="rounded-2xl bg-[#eef4e7] p-5">
-            <p className="text-sm font-semibold text-[#28543d]">Un proceso sostenible</p>
-            <p className="mt-2 text-xs leading-5 text-[#496451]">Las metas son una guía general. Escucha a tu cuerpo y consulta con un profesional de salud para recibir orientación personalizada.</p>
+          <section className="profile-note rounded-2xl p-5">
+            <p className="text-sm font-semibold text-stone-800">Un proceso sostenible</p>
+            <p className="mt-2 text-xs leading-5 text-stone-600">Las metas son una guía general. Escucha a tu cuerpo y consulta con un profesional de salud para recibir orientación personalizada.</p>
           </section>
         </aside>
       </div>

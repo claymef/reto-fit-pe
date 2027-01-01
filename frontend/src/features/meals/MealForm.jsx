@@ -166,7 +166,7 @@ export function MealForm({ initialMeal = null, initialTab = 'ingredients', activ
             aria-selected={tab === item.id}
             key={item.id}
             onClick={() => selectTab(item.id)}
-            className={`segmented-tab rounded-xl px-3 py-2 text-xs font-semibold ${tab === item.id ? 'active bg-[#176b49] text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'}`}
+            className={`segmented-tab rounded-xl px-3 py-2 text-xs font-semibold ${tab === item.id ? 'active bg-energy text-energy-contrast' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'}`}
           >
             {item.label}
           </button>
@@ -228,7 +228,7 @@ export function MealForm({ initialMeal = null, initialTab = 'ingredients', activ
       {error && <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2.5 text-xs text-rose-700">{error}</p>}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         {onCancel && <button type="button" onClick={onCancel} className="rounded-xl px-4 py-2.5 text-sm font-medium text-stone-600 hover:bg-stone-100">Cancelar</button>}
-        {tab !== 'recipes' && <button type="button" onClick={handleSubmit} disabled={isSaving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#176b49] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#12583c] disabled:opacity-60">
+        {tab !== 'recipes' && <button type="button" onClick={handleSubmit} disabled={isSaving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-energy px-4 py-2.5 text-sm font-semibold hover-energy disabled:opacity-60">
           <Check size={16} /> {isSaving ? 'Guardando…' : initialMeal ? 'Actualizar comida' : 'Guardar comida'}
         </button>}
       </div>

@@ -189,7 +189,7 @@ export function AssistantChat() {
     <main className="assistant-page mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-5 sm:px-8 sm:py-8">
       <header className="page-brand-header mb-6 flex items-center justify-between gap-3">
         <Link to="/" className="flex items-center gap-3">
-          <span className="grid size-11 place-items-center rounded-2xl bg-[#176b49] text-white"><Activity size={21} /></span>
+          <span className="grid size-11 place-items-center rounded-2xl bg-energy"><Activity size={21} /></span>
           <span><span className="block text-base font-bold text-stone-900">RetoFit PE</span><span className="block text-xs text-stone-500">Asistente personal</span></span>
         </Link>
         <div className="flex items-center gap-2">
@@ -200,7 +200,7 @@ export function AssistantChat() {
         </div>
       </header>
 
-      <section className="assistant-intro mb-5 rounded-[1.75rem] bg-[#174b36] p-5 text-white sm:p-7">
+      <section className="assistant-intro mb-5 rounded-[1.75rem] bg-hero-surface p-5 text-white sm:p-7">
         <p className="text-xs font-bold uppercase tracking-[0.17em] text-lime-200">Ideas para tu día</p>
         <h1 className="mt-2 text-2xl font-semibold sm:text-3xl">Conversemos sobre tu progreso</h1>
         <p className="mt-2 text-sm text-white/75">Las respuestas usan tu perfil, alergias, rutina y resumen de hoy.</p>
@@ -210,7 +210,7 @@ export function AssistantChat() {
         <aside aria-label="Historial de conversaciones" className={`assistant-history ${isSidebarOpen ? 'block' : 'hidden'} rounded-[1.5rem] border border-stone-100 bg-white p-3 shadow-sm lg:block`}>
           <div className="mb-3 flex items-center justify-between gap-2 px-1">
             <h2 className="text-sm font-semibold text-stone-800">Tus conversaciones</h2>
-            <button type="button" onClick={handleCreateSession} disabled={isCreatingSession || isLoadingSessions || isSending} aria-label="Nuevo chat" className="inline-flex items-center gap-1.5 rounded-lg bg-[#176b49] px-2.5 py-2 text-xs font-semibold text-white disabled:opacity-50">
+            <button type="button" onClick={handleCreateSession} disabled={isCreatingSession || isLoadingSessions || isSending} aria-label="Nuevo chat" className="inline-flex items-center gap-1.5 rounded-lg bg-energy px-2.5 py-2 text-xs font-semibold disabled:opacity-50">
               <MessageSquarePlus size={14} /> Nuevo chat
             </button>
           </div>
@@ -258,7 +258,7 @@ export function AssistantChat() {
             {!isLoadingMessages && messages.length === 0 && (
               <div className="grid min-h-48 place-items-center text-center">
                 <div>
-                  <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-green-50 text-[#176b49]"><Bot size={23} /></span>
+                  <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-green-50 text-accent"><Bot size={23} /></span>
                   <p className="mt-3 text-sm font-medium text-stone-700">¿Qué te gustaría consultar?</p>
                   <p className="mt-1 text-xs text-stone-500">Tu Coach usa tu perfil y tus registros para orientarte.</p>
                   <div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -273,7 +273,7 @@ export function AssistantChat() {
             )}
             {messages.map((item) => (
               <article key={item.id} className={`flex gap-3 ${item.role === 'user' ? 'justify-end' : ''}`}>
-                {item.role === 'assistant' && <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-green-50 text-[#176b49]"><Bot size={16} /></span>}
+                {item.role === 'assistant' && <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-green-50 text-accent"><Bot size={16} /></span>}
                 <div className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-6 ${item.role === 'user' ? 'chat-message-user' : 'chat-message-assistant'}`}>
                   {item.role === 'assistant' ? <AssistantContent content={item.content} /> : <p className="whitespace-pre-wrap">{item.content}</p>}
                   {item.role === 'assistant' && item.model_used && <span className="mt-2 inline-flex rounded-full border border-slate-600/40 px-2 py-0.5 text-[9px] text-slate-400">Coach · {item.model_used}</span>}
@@ -296,9 +296,9 @@ export function AssistantChat() {
                 value={message}
                 onChange={(event) => setMessage(event.target.value)}
                 placeholder="Escribe tu consulta…"
-                className="min-h-12 flex-1 resize-y rounded-xl border border-stone-200 px-3.5 py-3 text-sm outline-none focus:border-[#3d956a]"
+                className="min-h-12 flex-1 resize-y rounded-xl border border-stone-200 px-3.5 py-3 text-sm outline-none focus-accent"
               />
-              <button type="submit" disabled={isSending || isLoadingSessions || isLoadingMessages || !message.trim()} aria-label="Enviar consulta" className="grid size-12 shrink-0 place-items-center rounded-xl bg-[#176b49] text-white disabled:cursor-not-allowed disabled:opacity-50"><Send size={18} /></button>
+              <button type="submit" disabled={isSending || isLoadingSessions || isLoadingMessages || !message.trim()} aria-label="Enviar consulta" className="grid size-12 shrink-0 place-items-center rounded-xl bg-energy disabled:cursor-not-allowed disabled:opacity-50"><Send size={18} /></button>
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <p className="max-w-xl text-[11px] leading-5 text-stone-500">Orientación general, no diagnóstico ni tratamiento médico. Si tienes dudas de salud, consulta a un profesional.</p>

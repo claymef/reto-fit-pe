@@ -21,7 +21,7 @@ export function FoodResult({ food, onSelect }) {
         type="button"
         onClick={() => onSelect(food)}
         aria-label={`Agregar ${food.name}`}
-        className="grid size-9 shrink-0 place-items-center rounded-xl bg-green-50 text-[#176b49] transition hover:bg-green-100"
+        className="grid size-9 shrink-0 place-items-center rounded-xl bg-green-50 text-accent transition hover:bg-green-100"
       >
         <Plus size={18} />
       </button>

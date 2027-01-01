@@ -59,7 +59,7 @@ export function WeighInForm({ weighIn, initialWeight, onSaved, onCancel }) {
       </div>
       {error && <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <button disabled={isSaving} className="rounded-xl bg-[#176b49] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
+        <button disabled={isSaving} className="rounded-xl bg-energy px-4 py-2.5 text-sm font-semibold disabled:opacity-60">
           {isSaving ? 'Guardando…' : weighIn ? 'Guardar cambios' : 'Registrar pesaje'}
         </button>
         {onCancel && <button type="button" onClick={onCancel} className="rounded-xl border border-stone-200 px-4 py-2.5 text-sm text-stone-600">Cancelar</button>}

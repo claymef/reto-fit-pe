@@ -37,7 +37,7 @@ export function MealList({ meals, onEdit, onDeleted }) {
           <article key={meal.id} className="rounded-2xl border border-stone-100 bg-white p-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-[#258158]">{meal.category}</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-accent">{meal.category}</p>
                 <p className="mt-1 text-sm font-semibold text-stone-900">{numberFormat.format(totals.kcal)} kcal</p>
               </div>
               <div className="flex gap-1">

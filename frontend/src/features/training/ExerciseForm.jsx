@@ -135,7 +135,7 @@ export function ExerciseForm({ date, currentWeightKg, onSaved }) {
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="grid grid-cols-2 gap-2 rounded-xl bg-stone-100 p-1">
         {['fuerza', 'cardio'].map((option) => (
-          <button key={option} type="button" onClick={() => chooseKind(option)} className={`rounded-lg px-3 py-2 text-sm font-medium capitalize transition ${kind === option ? 'bg-white text-[#176b49] shadow-sm' : 'text-stone-500 hover:text-stone-800'}`}>
+          <button key={option} type="button" onClick={() => chooseKind(option)} className={`rounded-lg px-3 py-2 text-sm font-medium capitalize transition ${kind === option ? 'bg-energy-soft text-accent shadow-sm' : 'text-stone-500 hover:text-stone-800'}`}>
             {option}
           </button>
         ))}
@@ -197,7 +197,7 @@ export function ExerciseForm({ date, currentWeightKg, onSaved }) {
               </fieldset>
             ))}
           </div>
-          <button type="button" onClick={() => setStrengthExercises((current) => [...current, freshStrengthExercise()])} className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#176b49] hover:underline"><Plus size={15} /> Agregar otro ejercicio</button>
+          <button type="button" onClick={() => setStrengthExercises((current) => [...current, freshStrengthExercise()])} className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline"><Plus size={15} /> Agregar otro ejercicio</button>
           <label className="block text-xs font-medium text-stone-600">
             Duración real (minutos, opcional)
             <input type="number" min="0.1" max="1440" step="0.1" value={durationMinutes} onChange={(event) => setDurationMinutes(event.target.value)} className="mt-1.5 w-full rounded-xl border border-stone-200 px-3 py-2.5 text-sm" />
@@ -235,7 +235,7 @@ export function ExerciseForm({ date, currentWeightKg, onSaved }) {
       )}
 
       {error && <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2.5 text-xs text-rose-700">{error}</p>}
-      <button disabled={isSaving} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#176b49] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#12583c] disabled:opacity-60">
+      <button disabled={isSaving} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-energy px-4 py-2.5 text-sm font-semibold hover-energy disabled:opacity-60">
         <Save size={16} /> {isSaving ? 'Guardando…' : 'Guardar ejercicio'}
       </button>
     </form>

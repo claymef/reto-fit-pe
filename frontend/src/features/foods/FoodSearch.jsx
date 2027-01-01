@@ -104,7 +104,7 @@ export function FoodSearch({ onSelect, type = 'ingredient' }) {
           <button
             type="button"
             onClick={() => setOffset((current) => current + 12)}
-            className="w-full px-4 py-3 text-xs font-semibold text-[#176b49] hover:bg-green-50"
+            className="w-full px-4 py-3 text-xs font-semibold text-accent hover:bg-green-50"
           >
             Cargar más
           </button>

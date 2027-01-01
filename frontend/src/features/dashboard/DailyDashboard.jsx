@@ -112,9 +112,9 @@ function WeeklyTrend({ summary }) {
             <svg viewBox="0 0 560 180" preserveAspectRatio="none" role="group" aria-label="Tendencia semanal de calorías consumidas, meta y calorías quemadas">
               {[0, 0.5, 1].map((ratio) => {
                 const y = chart.bottom - chartHeight * ratio
-                return <line key={ratio} x1={chart.left} x2={chart.right} y1={y} y2={y} stroke="rgba(148,163,184,.12)" strokeDasharray="3 4" />
+                return <line key={ratio} x1={chart.left} x2={chart.right} y1={y} y2={y} stroke="var(--chart-grid)" strokeDasharray="3 4" />
               })}
-              {goalPoints && <polyline points={goalPoints} fill="none" stroke="#64748b" strokeWidth="1.5" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />}
+              {goalPoints && <polyline points={goalPoints} fill="none" stroke="var(--chart-goal)" strokeWidth="1.5" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />}
               {weekly.map((day, index) => {
                 const x = xFor(index)
                 const consumedHeight = day.consumed_kcal / maximum * chartHeight
@@ -351,7 +351,7 @@ export function DailyDashboard() {
                 <span className="quick-action-icon"><Dumbbell size={17} /></span><span className="quick-action-text">Nuevo entrenamiento<span className="quick-action-hint">Fuerza o cardio</span></span>
               </Link>
               <Link className="quick-action" to="/assistant">
-                <span className="quick-action-icon" style={{ background: 'linear-gradient(135deg,rgba(34,211,238,.17),rgba(129,140,248,.17))', color: 'var(--coach-a)' }}><Bot size={17} /></span><span className="quick-action-text">Preguntar al Coach IA<span className="quick-action-hint">Ideas personalizadas</span></span>
+                <span className="quick-action-icon coach"><Bot size={17} /></span><span className="quick-action-text">Preguntar al Coach IA<span className="quick-action-hint">Ideas personalizadas</span></span>
               </Link>
             </div>
           </section>

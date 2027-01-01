@@ -40,7 +40,7 @@ export function ExerciseList({ exercises, onDeleted }) {
         <article key={exercise.id} className="rounded-2xl border border-stone-100 bg-white p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2">
-              <span className="grid size-9 place-items-center rounded-xl bg-green-50 text-[#176b49]">{exercise.kind === 'cardio' ? <Bike size={17} /> : <Dumbbell size={17} />}</span>
+              <span className="grid size-9 place-items-center rounded-xl bg-energy-soft text-accent">{exercise.kind === 'cardio' ? <Bike size={17} /> : <Dumbbell size={17} />}</span>
               <div>
                 <p className="text-sm font-semibold capitalize text-stone-800">{exercise.kind}</p>
                 <p className="text-xs text-stone-500">

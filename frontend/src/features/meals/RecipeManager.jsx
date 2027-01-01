@@ -134,7 +134,7 @@ export function RecipeManager({ onRegister, isRegistering = false }) {
       <button
         type="button"
         onClick={() => { clearForm(); setIsOpen((open) => !open) }}
-        className="inline-flex items-center gap-1.5 rounded-xl border border-green-200 px-3 py-2 text-xs font-semibold text-[#176b49]"
+        className="inline-flex items-center gap-1.5 rounded-xl border border-green-200 px-3 py-2 text-xs font-semibold text-accent"
       >
         <Plus size={14} /> {isOpen ? 'Cerrar creador' : 'Crear receta'}
       </button>
@@ -186,7 +186,7 @@ export function RecipeManager({ onRegister, isRegistering = false }) {
             </p>
           </div>
           <div className="flex gap-2">
-            <button disabled={isSaving} className="rounded-xl bg-[#176b49] px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">
+            <button disabled={isSaving} className="rounded-xl bg-energy px-3 py-2 text-xs font-semibold disabled:opacity-60">
               {isSaving ? 'Guardando…' : editingId ? 'Actualizar receta' : 'Guardar receta'}
             </button>
             {editingId && <button type="button" onClick={clearForm} className="rounded-xl px-3 py-2 text-xs text-stone-600">Cancelar edición</button>}
@@ -212,7 +212,7 @@ export function RecipeManager({ onRegister, isRegistering = false }) {
                     <button type="button" aria-label={`Eliminar ${recipe.name}`} onClick={() => deleteRecipe(recipe)} className="grid size-8 place-items-center rounded-lg text-stone-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 size={14} /></button>
                   </>
                 )}
-                <button type="button" disabled={isRegistering} onClick={() => onRegister(recipe.id)} className="rounded-lg bg-green-50 px-2.5 py-1.5 text-xs font-semibold text-[#176b49] hover:bg-green-100 disabled:opacity-50">{isRegistering ? 'Registrando…' : 'Registrar'}</button>
+                <button type="button" disabled={isRegistering} onClick={() => onRegister(recipe.id)} className="rounded-lg bg-green-50 px-2.5 py-1.5 text-xs font-semibold text-accent hover:bg-green-100 disabled:opacity-50">{isRegistering ? 'Registrando…' : 'Registrar'}</button>
               </div>
             </div>
           </article>
