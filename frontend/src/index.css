@@ -515,6 +515,38 @@ input[type="number"],
   display: none;
 }
 
+.cold-start-notice {
+  position: fixed;
+  z-index: 60;
+  right: 24px;
+  bottom: 24px;
+  display: flex;
+  max-width: min(390px, calc(100vw - 32px));
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface-raised);
+  padding: 12px 14px;
+  color: var(--text-primary);
+  box-shadow: var(--shadow-overlay);
+  font-size: 12px;
+  line-height: 1.5;
+  backdrop-filter: blur(14px);
+}
+
+.cold-start-notice button {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+}
+
 .brand-lockup,
 .mobile-brand {
   display: flex;
@@ -2011,6 +2043,11 @@ button:disabled {
 @media (max-width: 767px) {
   .app-shell-content {
     padding: 66px 13px calc(5.75rem + env(safe-area-inset-bottom));
+  }
+
+  .cold-start-notice {
+    right: 16px;
+    bottom: calc(6.4rem + env(safe-area-inset-bottom));
   }
 
   .mobile-app-header {

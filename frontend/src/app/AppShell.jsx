@@ -215,7 +215,9 @@ export function AppShell({ children }) {
         </div>
       </aside>
 
-      <div className={`app-shell-content ${pathname === '/assistant' ? 'assistant-shell-content' : ''}`}>{children}</div>
+      <div className={`app-shell-content ${pathname === '/assistant' ? 'assistant-shell-content' : ''}`}>
+        {children}
+      </div>
 
       <nav className="mobile-nav" aria-label="Navegación móvil">
         {navigation.map(({ label, to, icon: Icon, key }) => (

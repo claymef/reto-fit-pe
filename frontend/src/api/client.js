@@ -1,10 +1,21 @@
 import axios from 'axios'
 
+const apiOrigin = import.meta.env.VITE_API_BASE_URL
+  || (import.meta.env.DEV ? 'http://localhost:8000' : '')
+const normalizedApiOrigin = apiOrigin.replace(/\/+$/, '').replace(/\/api\/v1$/, '')
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1',
+  baseURL: `${normalizedApiOrigin}/api/v1`,
   withCredentials: true,
   headers: { 'Content-Type': 'application/json' },
 })
+
+function clearSlowRequestTimer(config) {
+  if (config?._slowRequestTimer != null) {
+    window.clearTimeout(config._slowRequestTimer)
+    delete config._slowRequestTimer
+  }
+}
 
 let accessToken = null
 let refreshRequest = null
@@ -34,12 +45,19 @@ api.interceptors.request.use((config) => {
   if (accessToken) {
     config.headers.Authorization = `Bearer ${accessToken}`
   }
+  config._slowRequestTimer = window.setTimeout(() => {
+    window.dispatchEvent(new Event('retofit:slow-request'))
+  }, 6000)
   return config
 })
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    clearSlowRequestTimer(response.config)
+    return response
+  },
   async (error) => {
+    clearSlowRequestTimer(error.config)
     const originalRequest = error.config
     const status = error.response?.status
     const url = originalRequest?.url || ''

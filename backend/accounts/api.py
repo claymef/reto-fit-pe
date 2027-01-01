@@ -59,7 +59,7 @@ def _auth_cookies(response, refresh_token):
         max_age=int(settings.NINJA_JWT["REFRESH_TOKEN_LIFETIME"].total_seconds()),
         httponly=True,
         secure=not settings.DEBUG,
-        samesite="Lax",
+        samesite=settings.SESSION_COOKIE_SAMESITE,
         path="/api/v1/auth/",
     )
     return response
@@ -100,7 +100,7 @@ def csrf_token(request: HttpRequest):
         token,
         httponly=False,
         secure=not settings.DEBUG,
-        samesite="Lax",
+        samesite=settings.CSRF_COOKIE_SAMESITE,
         path="/",
     )
     return response

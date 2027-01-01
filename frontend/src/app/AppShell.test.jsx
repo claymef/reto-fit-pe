@@ -92,4 +92,5 @@ describe('AppShell theme and navigation controls', () => {
     expect(screen.getByTestId('current-path')).toHaveTextContent('/nutrition?tab=ingredients')
     expect(container.querySelector('.app-shell')).not.toHaveClass('app-shell--drawer-open')
   })
+
 })

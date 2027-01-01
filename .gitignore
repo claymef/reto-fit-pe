@@ -31,3 +31,6 @@ Thumbs.db
 *.swp
 .vscode/
 .idea/
+
+staticfiles/
+frontend/dev-dist/
