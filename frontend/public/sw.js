@@ -1,4 +1,4 @@
-const CACHE_NAME = 'retofit-pe-shell-v1'
+const CACHE_NAME = 'retofit-pe-shell-v2'
 const APP_SHELL_URL = '/'
 
 self.addEventListener('install', (event) => {

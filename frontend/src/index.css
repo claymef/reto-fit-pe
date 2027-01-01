@@ -24,6 +24,7 @@
   --input-surface: rgba(7, 11, 16, 0.44);
   --overlay: rgba(3, 7, 12, 0.64);
   --color-scheme: dark;
+  --font-display: "Space Grotesk", "Plus Jakarta Sans", sans-serif;
   --line: rgba(148, 163, 184, 0.14);
   --line-strong: rgba(148, 163, 184, 0.24);
   --text-primary: #f8fafc;
@@ -2536,8 +2537,9 @@ button:disabled {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
 
-  @media (max-width: 1023px) {
+@media (max-width: 1023px) {
     .notification-bell-anchor {
       top: 10px;
       right: 110px;
@@ -2563,7 +2565,7 @@ button:disabled {
     }
   }
 
-  @media (max-width: 767px) {
+@media (max-width: 767px) {
     .notification-bell-anchor {
       top: 6px;
       right: 110px;
@@ -2669,9 +2671,14 @@ button:disabled {
 
   .arena-rank {
     display: flex;
+    width: fit-content;
     align-items: center;
     gap: 5px;
     margin-top: 5px;
+    border: 1px solid var(--carbs-border);
+    border-radius: 999px;
+    background: var(--carbs-soft);
+    padding: 4px 8px;
     color: var(--carbs);
     font-size: 12px;
     font-weight: 700;
@@ -2741,6 +2748,13 @@ button:disabled {
     background: var(--energy-hover);
   }
 
+  .arena-primary-button:disabled,
+  .arena-secondary-button:disabled,
+  .arena-icon-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
   .arena-secondary-button,
   .arena-code-button {
     border: 1px solid var(--line-strong);
@@ -2748,9 +2762,22 @@ button:disabled {
     color: var(--text-primary);
   }
 
+  .arena-secondary-button:hover:not(:disabled),
+  .arena-code-button:hover {
+    border-color: var(--energy-border);
+    background: var(--surface-hover);
+  }
+
   .arena-code-button {
+    min-width: 0;
     color: var(--energy);
     font-variant-numeric: tabular-nums;
+  }
+
+  .arena-code-button span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .arena-icon-button {
@@ -2768,28 +2795,34 @@ button:disabled {
   .arena-tabs {
     display: flex;
     overflow-x: auto;
-    gap: 8px;
-    border-bottom: 1px solid var(--line);
+    gap: 4px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--surface-soft);
+    padding: 4px;
   }
 
   .arena-tabs button {
     display: inline-flex;
-    min-height: 46px;
-    flex: 0 0 auto;
+    min-width: 0;
+    min-height: 42px;
+    flex: 1 1 0;
     align-items: center;
     justify-content: center;
     gap: 7px;
     border: 0;
-    border-bottom: 2px solid transparent;
+    border-radius: 11px;
     background: transparent;
-    padding: 0 12px;
+    padding: 0 9px;
     color: var(--text-secondary);
     font-size: 11px;
     font-weight: 700;
+    white-space: nowrap;
   }
 
   .arena-tabs button[aria-selected="true"] {
-    border-bottom-color: var(--energy);
+    background: var(--energy-soft);
+    box-shadow: inset 0 0 0 1px var(--energy-border);
     color: var(--energy);
   }
 
@@ -2866,6 +2899,15 @@ button:disabled {
     padding: 0 12px;
     color: var(--text-primary);
     font-size: 12px;
+  }
+
+  .arena-request-input-row input:focus,
+  .arena-form input:focus,
+  .arena-form select:focus,
+  .arena-nudge-panel select:focus {
+    border-color: var(--energy);
+    box-shadow: 0 0 0 3px var(--focus-ring);
+    outline: none;
   }
 
   .arena-list-section {
@@ -3038,7 +3080,6 @@ button:disabled {
       padding-inline: 9px;
     }
   }
-}
 
 .arena-battles-section {
   display: flex;
@@ -3074,6 +3115,76 @@ button:disabled {
   border-radius: 17px;
   background: var(--surface-soft);
   padding: 13px;
+}
+
+.arena-battle-card--invitation {
+  border-color: var(--carbs-border);
+  background:
+    linear-gradient(110deg, var(--carbs-soft), transparent 55%),
+    var(--surface-soft);
+}
+
+.arena-battle-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.arena-mode-badge,
+.arena-status-badge {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 22px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  padding: 3px 8px;
+  color: var(--text-secondary);
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.arena-mode-badge {
+  border-color: var(--energy-border);
+  background: var(--energy-soft);
+  color: var(--energy);
+}
+
+.arena-mode-badge--metric {
+  border-color: var(--line);
+  background: var(--surface-inset);
+  color: var(--text-secondary);
+}
+
+.arena-status-badge--active {
+  border-color: var(--energy-border);
+  background: var(--energy-soft);
+  color: var(--energy);
+}
+
+.arena-status-badge--pending {
+  border-color: var(--carbs-border);
+  background: var(--carbs-soft);
+  color: var(--carbs);
+}
+
+.arena-status-badge--completed {
+  border-color: var(--protein-border);
+  background: var(--protein-soft);
+  color: var(--protein);
+}
+
+.arena-status-badge--cancelled {
+  border-color: var(--training-border);
+  background: var(--training-soft);
+  color: var(--training);
 }
 
 .arena-battle-card-main {
@@ -3236,10 +3347,18 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-.arena-detail-heading > p:last-child {
+.arena-detail-heading > .arena-detail-status {
   margin-top: 6px;
-  color: var(--text-secondary);
   font-size: 10px;
+}
+
+.arena-detail-badges {
+  justify-content: center;
+}
+
+.arena-detail-status {
+  margin-inline: auto;
+  text-align: center;
 }
 
 .arena-live-dot {
@@ -3293,7 +3412,7 @@ button:disabled {
 
 .arena-versus-player > small {
   color: var(--text-secondary);
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .arena-versus-player > strong {
@@ -3576,7 +3695,7 @@ button:disabled {
   display: block;
   margin-top: 3px;
   color: var(--text-secondary);
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .arena-finished-summary {

@@ -284,6 +284,15 @@ function ArenaCard({ arena, invitation, onOpen, onInviteAction, onCancel }) {
     (participant) => participant.id === arena.viewer_participant_id,
   )
   const boss = arena.boss
+  const statusLabel = invitation
+    ? 'Invitación pendiente'
+    : arena.status === 'ACTIVE'
+      ? 'En vivo'
+      : arena.status === 'PENDING'
+        ? 'Pendiente'
+        : arena.status === 'COMPLETED'
+          ? 'Finalizada'
+          : 'Cancelada'
   return (
     <article className={`arena-battle-card ${invitation ? 'arena-battle-card--invitation' : ''}`}>
       <div className="arena-battle-card-main">
@@ -291,17 +300,20 @@ function ArenaCard({ arena, invitation, onOpen, onInviteAction, onCancel }) {
           {arena.mode === 'COOP_BOSS' ? <Shield size={20} /> : <Swords size={20} />}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="arena-kicker">{modeNames[arena.mode]} · {metricNames[arena.metric]}</p>
+          <div className="arena-battle-card-badges">
+            <span className="arena-mode-badge">{modeNames[arena.mode]}</span>
+            <span className={`arena-status-badge arena-status-badge--${invitation ? 'pending' : arena.status.toLowerCase()}`}>
+              {statusLabel}
+            </span>
+            <span className="arena-mode-badge arena-mode-badge--metric">{metricNames[arena.metric]}</span>
+          </div>
           <h3>{arena.title}</h3>
           <p className="arena-battle-card-meta">
-            {invitation
-              ? 'Invitación pendiente'
-              : arena.status === 'PENDING'
-                ? 'Esperando que el rival acepte'
-                : arena.status === 'COMPLETED'
-                  ? 'Finalizada'
-                : `${arena.days_remaining} ${arena.days_remaining === 1 ? 'día' : 'días'} restantes`}
-            {' · '}{joined.length} {joined.length === 1 ? 'guerrero unido' : 'guerreros unidos'}
+            {arena.status === 'ACTIVE' && (
+              <>{arena.days_remaining} {arena.days_remaining === 1 ? 'día' : 'días'} restantes{' · '}</>
+            )}
+            {arena.status === 'PENDING' && !invitation && <>Esperando que el rival acepte · </>}
+            {joined.length} {joined.length === 1 ? 'guerrero unido' : 'guerreros unidos'}
           </p>
           {arena.status === 'COMPLETED' && (
             <p className="arena-battle-result">
@@ -497,9 +509,12 @@ function BattleDetail({ arenaId, onBack }) {
           <ArrowLeft size={16} /> Volver
         </button>
         <div className="arena-detail-heading">
-          <p className="arena-kicker">{modeNames[arena.mode]} · {metricNames[arena.metric]}</p>
+          <div className="arena-battle-card-badges arena-detail-badges">
+            <span className="arena-mode-badge">{modeNames[arena.mode]}</span>
+            <span className="arena-mode-badge arena-mode-badge--metric">{metricNames[arena.metric]}</span>
+          </div>
           <h2>{arena.title}</h2>
-          <p>
+          <p className={`arena-status-badge arena-detail-status arena-status-badge--${arena.status.toLowerCase()}`}>
             {arena.status === 'ACTIVE'
               ? <><span className="arena-live-dot" /> En vivo · {arena.days_remaining} {arena.days_remaining === 1 ? 'día' : 'días'} restantes</>
               : arena.status === 'PENDING'
