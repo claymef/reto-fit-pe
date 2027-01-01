@@ -70,6 +70,7 @@ INSTALLED_APPS = [
     "dashboard.apps.DashboardConfig",
     "progress.apps.ProgressConfig",
     "assistant.apps.AssistantConfig",
+    "arena.apps.ArenaConfig",
 ]
 
 MIDDLEWARE = [

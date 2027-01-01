@@ -1,0 +1,134 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import api from '../../api/client'
+import { ArenaPage } from './ArenaPage'
+
+vi.mock('../../api/client', () => ({
+  default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+}))
+
+const warrior = {
+  id: 1,
+  friend_code: 'RF-7K9P2',
+  display_name: 'Guerrera Uno',
+  civilization: 'ROME',
+  archetype: 'GLADIATOR',
+  battle_motto: 'Constancia sobre perfección',
+  xp: 1250,
+  level: 2,
+  rank_title: 'Legionario',
+  xp_in_level: 250,
+  xp_for_next_level: 1000,
+  wins_count: 0,
+}
+const incomingRequest = {
+  id: 42,
+  status: 'PENDING',
+  warrior_profile: {
+    display_name: 'Guerrero Dos',
+    civilization: 'GREECE',
+    archetype: 'SPARTAN',
+    level: 3,
+    xp: 2400,
+    active_streak_days: 4,
+  },
+}
+
+describe('ArenaPage', () => {
+  let friendLists
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    friendLists = {
+      friends: [],
+      incoming_requests: [incomingRequest],
+      outgoing_requests: [],
+    }
+    api.get.mockImplementation((path) => {
+      if (path === '/arena/warrior/me') return Promise.resolve({ data: warrior })
+      if (path === '/arena/friends') return Promise.resolve({ data: friendLists })
+      return Promise.resolve({ data: {} })
+    })
+    api.patch.mockResolvedValue({
+      data: { ...warrior, civilization: 'GREECE', archetype: 'SPARTAN' },
+    })
+    api.post.mockImplementation((path) => {
+      if (path.endsWith('/accept')) {
+        friendLists = {
+          friends: [{ ...incomingRequest, status: 'ACCEPTED' }],
+          incoming_requests: [],
+          outgoing_requests: [],
+        }
+      }
+      return Promise.resolve({ data: { message: 'Solicitud procesada.' } })
+    })
+  })
+
+  function renderArena(path = '/arena') {
+    return render(
+      <MemoryRouter initialEntries={[path]}>
+        <ArenaPage />
+      </MemoryRouter>,
+    )
+  }
+
+  it('renders warrior details and copies the friend code', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn().mockResolvedValue(undefined) },
+    })
+    renderArena()
+
+    expect(await screen.findByRole('heading', { name: 'Guerrera Uno' })).toBeInTheDocument()
+    expect(screen.getByText('Nivel 2 · Legionario')).toBeInTheDocument()
+    expect(screen.getByText(/Constancia sobre perfección/)).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Progreso de experiencia' })).toHaveAttribute('aria-valuenow', '250')
+
+    fireEvent.click(screen.getByRole('button', { name: 'RF-7K9P2' }))
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith('RF-7K9P2'))
+    expect(await screen.findByRole('button', { name: 'Copiado' })).toBeInTheDocument()
+  })
+
+  it('edits civilization and archetype through the customization dialog', async () => {
+    renderArena()
+    await screen.findByRole('heading', { name: 'Guerrera Uno' })
+    fireEvent.click(screen.getByRole('button', { name: 'Personalizar Guerrero' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Personalizar Guerrero' })
+    fireEvent.change(within(dialog).getByLabelText('Civilización'), {
+      target: { value: 'GREECE' },
+    })
+    fireEvent.change(within(dialog).getByLabelText('Arquetipo'), {
+      target: { value: 'SPARTAN' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar personalización' }))
+
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/arena/warrior/me', {
+      display_name: 'Guerrera Uno',
+      civilization: 'GREECE',
+      archetype: 'SPARTAN',
+      battle_motto: 'Constancia sobre perfección',
+    }))
+    expect(await screen.findByText('Grecia · Espartano')).toBeInTheDocument()
+  })
+
+  it('sends friend requests and accepts incoming requests', async () => {
+    renderArena('/arena?tab=friends')
+    await screen.findByRole('tabpanel', { name: 'Amigos y Escuadrón' })
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Código de amigo' }), {
+      target: { value: 'RF-2MABC' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar solicitud' }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/arena/friends/request', {
+      friend_code: 'RF-2MABC',
+    }))
+
+    const requestCard = screen.getByText('Guerrero Dos').closest('article')
+    fireEvent.click(within(requestCard).getByRole('button', { name: /Aceptar/ }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/arena/friends/42/accept'))
+    expect(await screen.findByRole('heading', { name: 'Tu escuadrón' })).toBeInTheDocument()
+    expect(screen.getByText(/1 amigo/)).toBeInTheDocument()
+  })
+})

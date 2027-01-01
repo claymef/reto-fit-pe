@@ -70,6 +70,28 @@ describe('AppRoutes module navigation', () => {
       if (path === '/exercises') return Promise.resolve({ data: { results: [] } })
       if (path === '/weigh-ins') return Promise.resolve({ data: { results: [] } })
       if (path === '/assistant/sessions') return Promise.resolve({ data: { results: [] } })
+      if (path === '/arena/warrior/me') return Promise.resolve({ data: {
+        friend_code: 'RF-7K9P2',
+        display_name: 'María',
+        civilization: 'ROME',
+        archetype: 'GLADIATOR',
+        battle_motto: '',
+        xp: 0,
+        level: 1,
+        rank_title: 'Iniciado',
+        xp_in_level: 0,
+        xp_for_next_level: 1000,
+        wins_count: 0,
+      } })
+      if (path === '/arena/friends') return Promise.resolve({ data: {
+        friends: [],
+        incoming_requests: [],
+        outgoing_requests: [],
+      } })
+      if (path === '/arena/notifications') return Promise.resolve({ data: {
+        unread_count: 0,
+        items: [],
+      } })
       return Promise.resolve({ data: { results: [] } })
     })
   })
@@ -111,6 +133,7 @@ describe('AppRoutes module navigation', () => {
     ['Progreso', '/progress', 'Registra tu progreso'],
     ['Coach IA', '/assistant', 'Conversemos sobre tu progreso'],
     ['Perfil', '/profile', 'Hola, María Pérez'],
+    ['Arena', '/arena', 'Arena'],
   ])('navega a %s en su propia vista', async (label, path, heading) => {
     const { container } = renderRoutes()
     await screen.findByRole('heading', { name: 'Balance energético' })

@@ -11,6 +11,7 @@ const NutritionPage = lazy(() => import('../features/meals/NutritionPage').then(
 const TrainingPage = lazy(() => import('../features/training/TrainingPage').then((module) => ({ default: module.TrainingPage })))
 const ProgressPage = lazy(() => import('../features/progress/ProgressPage').then((module) => ({ default: module.ProgressPage })))
 const AssistantChat = lazy(() => import('../features/assistant/AssistantChat').then((module) => ({ default: module.AssistantChat })))
+const ArenaPage = lazy(() => import('../features/arena/ArenaPage').then((module) => ({ default: module.ArenaPage })))
 
 function RouteLoading({ label }) {
   return (
@@ -95,6 +96,16 @@ export function AppRoutes() {
           <ProtectedRoute>
             <Suspense fallback={<RouteLoading label="asistente" />}>
               <AssistantChat />
+            </Suspense>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/arena"
+        element={
+          <ProtectedRoute>
+            <Suspense fallback={<RouteLoading label="arena" />}>
+              <ArenaPage />
             </Suspense>
           </ProtectedRoute>
         }

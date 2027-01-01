@@ -1,7 +1,8 @@
-import { Activity, Bot, Dumbbell, Flame, LayoutDashboard, LogOut, Menu, Moon, Plus, Salad, Scale, Sun, UserRound, X } from 'lucide-react'
+import { Activity, Bot, Dumbbell, Flame, LayoutDashboard, LogOut, Menu, Moon, Plus, Salad, Scale, Shield, Sun, UserRound, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
+import { NotificationBell } from './NotificationBell'
 
 const navigation = [
   { label: 'Dashboard', to: '/', icon: LayoutDashboard, key: 'dashboard' },
@@ -10,6 +11,10 @@ const navigation = [
   { label: 'Progreso', to: '/progress', icon: Scale, key: 'progress' },
   { label: 'Coach IA', to: '/assistant', icon: Bot, key: 'assistant' },
   { label: 'Perfil', to: '/profile', icon: UserRound, key: 'profile' },
+]
+const desktopNavigation = [
+  ...navigation,
+  { label: 'Arena', to: '/arena', icon: Shield, key: 'arena' },
 ]
 
 const THEME_KEY = 'retofit-theme'
@@ -35,6 +40,7 @@ function currentSection(pathname) {
   if (pathname === '/profile') return 'profile'
   if (pathname === '/progress') return 'progress'
   if (pathname === '/assistant') return 'assistant'
+  if (pathname === '/arena') return 'arena'
   if (pathname === '/nutrition') return 'nutrition'
   if (pathname === '/training') return 'training'
   return 'dashboard'
@@ -169,8 +175,16 @@ export function AppShell({ children }) {
         </nav>
         <div className="mobile-header-actions">
           <ThemeToggle theme={theme} onToggle={toggleTheme} className="mobile-theme-toggle" />
-          <Link to="/profile" aria-label="Abrir perfil" onClick={closeDrawer}><UserRound size={17} /></Link>
-          <button type="button" onClick={handleLogout} aria-label="Cerrar sesión"><LogOut size={17} /></button>
+          <Link
+            to="/arena"
+            className="arena-header-link"
+            aria-label="Abrir Arena"
+            aria-current={active === 'arena' ? 'page' : undefined}
+            onClick={closeDrawer}
+          >
+            <Shield size={17} />
+            <span>Arena</span>
+          </Link>
         </div>
       </header>
 
@@ -196,7 +210,7 @@ export function AppShell({ children }) {
         </div>
         <p className="sidebar-section-label" style={{ margin: '0 0 9px 11px' }}>Tu espacio</p>
         <nav className="sidebar-nav">
-          {navigation.map(({ label, to, icon: Icon, key }) => (
+          {desktopNavigation.map(({ label, to, icon: Icon, key }) => (
             <Link key={key} to={to} aria-current={active === key ? 'page' : undefined} onClick={closeDrawer}>
               <Icon size={17} strokeWidth={1.9} />
               {label}
@@ -227,6 +241,7 @@ export function AppShell({ children }) {
           </Link>
         ))}
       </nav>
+      <NotificationBell />
     </div>
   )
 }

@@ -4,6 +4,7 @@ from ninja_jwt.authentication import JWTAuth
 
 from accounts.api import auth_router, profile_router
 from assistant.api import router as assistant_router
+from arena.api import router as arena_router
 from core.errors import http_error_handler, validation_error_handler
 from dashboard.api import router as dashboard_router
 from nutrition.api import router as nutrition_router
@@ -24,6 +25,7 @@ api.add_router("/", training_router)
 api.add_router("/dashboard/", dashboard_router)
 api.add_router("/", progress_router)
 api.add_router("/assistant/", assistant_router)
+api.add_router("/arena/", arena_router)
 api.add_exception_handler(HttpError, http_error_handler)
 api.add_exception_handler(ValidationError, validation_error_handler)
 
