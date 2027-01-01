@@ -12,6 +12,7 @@ from arena.models import (
     BattleArena,
     Friendship,
     InAppNotification,
+    WarriorMedal,
     WarriorProfile,
 )
 from arena.services import sync_arena_scores
@@ -461,6 +462,14 @@ class ArenaBattleTests(TestCase):
         self.assertEqual(owner_warrior.wins_count, 1)
         self.assertEqual(friend_warrior.xp, 60)
         self.assertEqual(
+            set(
+                WarriorMedal.objects.filter(user=self.owner).values_list(
+                    "code", flat=True
+                )
+            ),
+            {"FIRST_BLOOD", "DUELIST_VICTOR"},
+        )
+        self.assertEqual(
             ArenaEvent.objects.filter(
                 arena=arena, kind=ArenaEvent.Kind.ARENA_FINISHED
             ).count(),
@@ -509,3 +518,10 @@ class ArenaBattleTests(TestCase):
             self.assertEqual(warrior.wins_count, 1)
             self.assertTrue(participant.is_winner)
             self.assertEqual(participant.xp_earned, 180)
+            self.assertTrue(
+                WarriorMedal.objects.filter(
+                    user=user,
+                    code="BEAST_SLAYER",
+                    arena=arena,
+                ).exists()
+            )

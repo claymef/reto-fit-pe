@@ -8,6 +8,19 @@ vi.mock('../../api/client', () => ({
   default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }))
 
+const { pushEnvironment } = vi.hoisted(() => ({
+  pushEnvironment: { supported: false, subscribed: false, configured: false },
+}))
+
+vi.mock('./pushNotifications', () => ({
+  getBrowserPushSubscription: vi.fn(() => Promise.resolve(
+    pushEnvironment.subscribed ? { endpoint: 'https://push.example/subscription' } : null,
+  )),
+  subscribeBrowserPush: vi.fn(),
+  supportsPushNotifications: () => pushEnvironment.supported,
+  unsubscribeBrowserPush: vi.fn(),
+}))
+
 const warrior = {
   id: 1,
   friend_code: 'RF-7K9P2',
@@ -106,6 +119,10 @@ describe('ArenaPage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    window.sessionStorage.removeItem('retofit-arena-push-dismissed')
+    pushEnvironment.supported = false
+    pushEnvironment.subscribed = false
+    pushEnvironment.configured = false
     friendLists = {
       friends: [],
       incoming_requests: [incomingRequest],
@@ -116,6 +133,15 @@ describe('ArenaPage', () => {
     api.get.mockImplementation((path) => {
       if (path === '/arena/warrior/me') return Promise.resolve({ data: warrior })
       if (path === '/arena/friends') return Promise.resolve({ data: friendLists })
+      if (path === '/arena/push/status') {
+        return Promise.resolve({
+          data: {
+            configured: pushEnvironment.configured,
+            public_key: 'public-vapid-key',
+            preferences: { enabled: pushEnvironment.subscribed },
+          },
+        })
+      }
       if (path === '/arena/battles') return Promise.resolve({ data: battles })
       if (path.startsWith('/arena/battles/')) return Promise.resolve({ data: battleDetail })
       return Promise.resolve({ data: {} })
@@ -191,6 +217,113 @@ describe('ArenaPage', () => {
       battle_motto: 'Constancia sobre perfección',
     }))
     expect(await screen.findByText('Grecia · Espartano')).toBeInTheDocument()
+  })
+
+  it('offers the Inca, Aztec, and Norse archetypes from the server catalog', async () => {
+    api.get.mockImplementation((path) => {
+      if (path === '/arena/warrior/me') {
+        return Promise.resolve({
+          data: {
+            ...warrior,
+            civilization_options: [
+              { value: 'ROME', label: 'Roma', archetypes: [{ value: 'GLADIATOR', label: 'Gladiador' }, { value: 'CENTURION', label: 'Centurión' }] },
+              { value: 'INCA', label: 'Inca', archetypes: [{ value: 'AUCA_RUNA', label: 'Guerrero Inca' }, { value: 'CHASQUI', label: 'Chasqui de los Andes' }] },
+              { value: 'AZTEC', label: 'Azteca', archetypes: [{ value: 'EAGLE_WARRIOR', label: 'Guerrero Águila' }, { value: 'JAGUAR_WARRIOR', label: 'Guerrero Jaguar' }] },
+              { value: 'NORSE', label: 'Nórdica', archetypes: [{ value: 'BERSERKER', label: 'Berserker' }, { value: 'VALKYRIE', label: 'Valquiria' }] },
+            ],
+          },
+        })
+      }
+      if (path === '/arena/friends') return Promise.resolve({ data: friendLists })
+      if (path === '/arena/push/status') return Promise.resolve({ data: { configured: false } })
+      if (path === '/arena/battles') return Promise.resolve({ data: battles })
+      return Promise.resolve({ data: {} })
+    })
+    renderArena()
+    await screen.findByRole('heading', { name: 'Guerrera Uno' })
+    fireEvent.click(screen.getByRole('button', { name: 'Personalizar Guerrero' }))
+    const dialog = screen.getByRole('dialog', { name: 'Personalizar Guerrero' })
+    const civilization = within(dialog).getByLabelText('Civilización')
+    const archetype = within(dialog).getByLabelText('Arquetipo')
+
+    fireEvent.change(civilization, { target: { value: 'INCA' } })
+    expect(within(dialog).getByRole('option', { name: 'Chasqui de los Andes' })).toBeInTheDocument()
+    fireEvent.change(civilization, { target: { value: 'AZTEC' } })
+    expect(within(dialog).getByRole('option', { name: 'Guerrero Águila' })).toBeInTheDocument()
+    fireEvent.change(civilization, { target: { value: 'NORSE' } })
+    expect(within(dialog).getByRole('option', { name: 'Valquiria' })).toBeInTheDocument()
+    expect(archetype).toHaveValue('BERSERKER')
+  })
+
+  it('does not show an Arena Push prompt after the device is subscribed', async () => {
+    pushEnvironment.supported = true
+    pushEnvironment.subscribed = true
+    pushEnvironment.configured = true
+    renderArena()
+
+    await screen.findByRole('heading', { name: 'Guerrera Uno' })
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/arena/push/status'))
+    expect(screen.queryByText('Recibe alertas importantes en tu dispositivo.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Notificaciones Push' })).not.toBeInTheDocument()
+  })
+
+  it('shows only a compact Push banner when enabled and hides it for the session on dismiss', async () => {
+    pushEnvironment.supported = true
+    pushEnvironment.configured = true
+    renderArena()
+
+    expect(await screen.findByText('Recibe alertas importantes en tu dispositivo.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Activar' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Notificaciones Push' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ocultar aviso de notificaciones' }))
+    expect(screen.queryByText('Recibe alertas importantes en tu dispositivo.')).not.toBeInTheDocument()
+    expect(window.sessionStorage.getItem('retofit-arena-push-dismissed')).toBe('true')
+  })
+
+  it('renders the medal vitrine and its locked unlock requirements', async () => {
+    api.get.mockImplementation((path) => {
+      if (path === '/arena/warrior/me') {
+        return Promise.resolve({
+          data: {
+            ...warrior,
+            medals: [{
+              code: 'FIRST_BLOOD',
+              title: 'Primera sangre',
+              tier: 'BRONZE',
+              icon: 'swords',
+              description: 'Completa tu primera Arena.',
+            }],
+            medal_catalog: [{
+              code: 'FIRST_BLOOD',
+              title: 'Primera sangre',
+              tier: 'BRONZE',
+              icon: 'swords',
+              description: 'Completa tu primera Arena.',
+              requirement: 'Completa una Arena de Batalla.',
+            }, {
+              code: 'DUELIST_VICTOR',
+              title: 'Vencedor del duelo',
+              tier: 'BRONZE',
+              icon: 'crossed-swords',
+              description: 'Gana tu primer Duelo.',
+              requirement: 'Gana un Duelo 1 vs 1.',
+            }],
+            medals_summary: { unlocked: 1, total: 2 },
+          },
+        })
+      }
+      if (path === '/arena/friends') return Promise.resolve({ data: friendLists })
+      if (path === '/arena/push/status') return Promise.resolve({ data: { configured: false } })
+      if (path === '/arena/battles') return Promise.resolve({ data: battles })
+      return Promise.resolve({ data: {} })
+    })
+    renderArena()
+
+    expect(await screen.findByText('1 / 2 desbloqueadas')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Ver vitrina de medallas' }))
+    expect(screen.getByText('Gana un Duelo 1 vs 1.')).toBeInTheDocument()
+    expect(screen.getByText('Primera sangre')).toBeInTheDocument()
   })
 
   it('sends friend requests and accepts incoming requests', async () => {

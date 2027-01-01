@@ -3,6 +3,7 @@ import { Bell, CheckCheck, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import api from '../api/client'
 import { useAuth } from '../auth/useAuth'
+import { PushSettings } from '../features/arena/PushSettings'
 
 const arenaNotificationKinds = new Set([
   'CHALLENGE_INVITE',
@@ -21,6 +22,7 @@ export function NotificationBell() {
   const [unreadCount, setUnreadCount] = useState(0)
   const [items, setItems] = useState([])
   const [isOpen, setIsOpen] = useState(false)
+  const [isPushSettingsOpen, setIsPushSettingsOpen] = useState(false)
   const [error, setError] = useState('')
 
   const refreshNotifications = useCallback(async () => {
@@ -182,6 +184,13 @@ export function NotificationBell() {
               })}
             </ul>
           )}
+          <details
+            className="notification-push-config"
+            onToggle={(event) => setIsPushSettingsOpen(event.currentTarget.open)}
+          >
+            <summary>Configurar alertas</summary>
+            {isPushSettingsOpen && <PushSettings />}
+          </details>
         </section>
       )}
     </div>

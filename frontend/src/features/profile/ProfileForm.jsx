@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Activity, LogOut, Save, UserRound } from 'lucide-react'
 import { useAuth } from '../../auth/useAuth'
+import { PushSettings } from '../arena/PushSettings'
 import { ProfileGoals } from './ProfileGoals'
 
 const activityLevels = [
@@ -78,6 +79,7 @@ export function ProfileForm({ profile }) {
   const [success, setSuccess] = useState('')
   const [isSaving, setIsSaving] = useState(false)
   const [isLoggingOut, setIsLoggingOut] = useState(false)
+  const [showPushSettings, setShowPushSettings] = useState(false)
 
   function updateValue(name, value) {
     setValues((current) => ({ ...current, [name]: value }))
@@ -200,6 +202,21 @@ export function ProfileForm({ profile }) {
           <section className="profile-note rounded-2xl p-5">
             <p className="text-sm font-semibold text-stone-800">Un proceso sostenible</p>
             <p className="mt-2 text-xs leading-5 text-stone-600">Las metas son una guía general. Escucha a tu cuerpo y consulta con un profesional de salud para recibir orientación personalizada.</p>
+          </section>
+          <section className="profile-device-notifications">
+            <div>
+              <h2>Notificaciones del dispositivo</h2>
+              <p>Administra alertas Push, preferencias y notificaciones de prueba.</p>
+            </div>
+            <button
+              type="button"
+              className="profile-device-notifications-toggle"
+              aria-expanded={showPushSettings}
+              onClick={() => setShowPushSettings((visible) => !visible)}
+            >
+              {showPushSettings ? 'Ocultar configuración' : 'Configurar notificaciones'}
+            </button>
+            {showPushSettings && <PushSettings />}
           </section>
         </aside>
       </div>

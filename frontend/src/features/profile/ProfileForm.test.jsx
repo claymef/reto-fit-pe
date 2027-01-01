@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import api from '../../api/client'
 import { ProfileForm } from './ProfileForm'
 
 const { mockUpdateProfile, mockLogout } = vi.hoisted(() => ({
@@ -10,6 +11,14 @@ const { mockUpdateProfile, mockLogout } = vi.hoisted(() => ({
 
 vi.mock('../../auth/useAuth', () => ({
   useAuth: () => ({ updateProfile: mockUpdateProfile, logout: mockLogout }),
+}))
+
+vi.mock('../../api/client', () => ({
+  default: {
+    get: vi.fn().mockResolvedValue({ data: { configured: false } }),
+    post: vi.fn(),
+    patch: vi.fn(),
+  },
 }))
 
 const profile = {
@@ -63,5 +72,18 @@ describe('ProfileForm', () => {
       'No se pudo guardar el perfil. Inténtalo nuevamente.',
     )
     expect(mockUpdateProfile.mock.calls[0][0].exercise_calorie_mode).toBe('HALF')
+  })
+
+  it('muestra la configuración Push en la sección de notificaciones del perfil', async () => {
+    render(
+      <MemoryRouter>
+        <ProfileForm profile={profile} />
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Configurar notificaciones' }))
+
+    expect(await screen.findByRole('heading', { name: 'Notificaciones Push' })).toBeInTheDocument()
+    expect(screen.getByText('Notificaciones del dispositivo')).toBeInTheDocument()
+    expect(api.get).toHaveBeenCalledWith('/arena/push/status')
   })
 })

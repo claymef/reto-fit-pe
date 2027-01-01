@@ -18,7 +18,7 @@ function responseError(error, fallback) {
   return error.response?.data?.error?.message || error.message || fallback
 }
 
-export function PushSettings() {
+export function PushSettings({ compact = false, onDismiss }) {
   const [status, setStatus] = useState(null)
   const [isSubscribed, setIsSubscribed] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
@@ -113,6 +113,42 @@ export function PushSettings() {
   }
 
   const enabled = Boolean(status?.preferences?.enabled && isSubscribed)
+
+  if (compact) {
+    if (
+      isLoading
+      || isSubscribed
+      || !status?.configured
+      || !supportsPushNotifications()
+    ) {
+      return null
+    }
+
+    return (
+      <aside className="arena-push-banner" aria-label="Notificaciones del dispositivo">
+        <BellRing size={16} aria-hidden="true" />
+        <p>Recibe alertas importantes en tu dispositivo.</p>
+        <button
+          type="button"
+          className="arena-push-banner-enable"
+          disabled={isSaving}
+          onClick={() => togglePush(true)}
+        >
+          {isSaving ? <LoaderCircle size={14} className="arena-push-spinner" /> : null}
+          Activar
+        </button>
+        <button
+          type="button"
+          className="arena-push-banner-dismiss"
+          aria-label="Ocultar aviso de notificaciones"
+          onClick={onDismiss}
+        >
+          ×
+        </button>
+        {error && <span className="arena-push-banner-error" role="alert">{error}</span>}
+      </aside>
+    )
+  }
 
   return (
     <section className="arena-push-settings" aria-labelledby="push-settings-heading">

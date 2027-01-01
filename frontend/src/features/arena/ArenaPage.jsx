@@ -3,42 +3,26 @@ import { Check, Copy, Crown, Pencil, Send, Shield, Swords, Users, X } from 'luci
 import { useSearchParams } from 'react-router-dom'
 import api from '../../api/client'
 import { ArenaBattles } from './ArenaBattles'
+import { MedalBadges, MedalShowcase } from './MedalShowcase'
 import { PushSettings } from './PushSettings'
 import { WarriorEmblem } from './WarriorEmblem'
 
-const civilizations = [
-  { value: 'ROME', label: 'Roma' },
-  { value: 'GREECE', label: 'Grecia' },
-  { value: 'EGYPT', label: 'Egipto' },
+const fallbackCivilizations = [
+  { value: 'ROME', label: 'Roma', archetypes: [{ value: 'GLADIATOR', label: 'Gladiador' }, { value: 'CENTURION', label: 'Centurión' }] },
+  { value: 'GREECE', label: 'Grecia', archetypes: [{ value: 'SPARTAN', label: 'Espartano' }, { value: 'ATHENA', label: 'Estratega de Atenea' }] },
+  { value: 'EGYPT', label: 'Egipto', archetypes: [{ value: 'PHARAOH', label: 'Faraón' }, { value: 'ANUBIS', label: 'Guardián de Anubis' }] },
+  { value: 'INCA', label: 'Inca', archetypes: [{ value: 'AUCA_RUNA', label: 'Guerrero Inca' }, { value: 'CHASQUI', label: 'Chasqui de los Andes' }] },
+  { value: 'AZTEC', label: 'Azteca', archetypes: [{ value: 'EAGLE_WARRIOR', label: 'Guerrero Águila' }, { value: 'JAGUAR_WARRIOR', label: 'Guerrero Jaguar' }] },
+  { value: 'NORSE', label: 'Nórdica', archetypes: [{ value: 'BERSERKER', label: 'Berserker' }, { value: 'VALKYRIE', label: 'Valquiria' }] },
 ]
-const archetypesByCivilization = {
-  ROME: [
-    { value: 'GLADIATOR', label: 'Gladiador' },
-    { value: 'CENTURION', label: 'Centurión' },
-  ],
-  GREECE: [
-    { value: 'SPARTAN', label: 'Espartano' },
-    { value: 'ATHENA', label: 'Estratega de Atenea' },
-  ],
-  EGYPT: [
-    { value: 'PHARAOH', label: 'Faraón' },
-    { value: 'ANUBIS', label: 'Guardián de Anubis' },
-  ],
-}
-const defaultArchetype = { ROME: 'GLADIATOR', GREECE: 'SPARTAN', EGYPT: 'PHARAOH' }
-const civilizationNames = Object.fromEntries(
-  civilizations.map(({ value, label }) => [value, label]),
-)
-const archetypeNames = Object.fromEntries(
-  Object.values(archetypesByCivilization).flat().map(({ value, label }) => [value, label]),
-)
 const numberFormat = new Intl.NumberFormat('es-PE')
+const PUSH_DISMISSED_KEY = 'retofit-arena-push-dismissed'
 
 function messageFromError(error, fallback) {
   return error.response?.data?.error?.message || fallback
 }
 
-function WarriorCustomizeDialog({ warrior, onClose, onSaved }) {
+function WarriorCustomizeDialog({ warrior, civilizations, onClose, onSaved }) {
   const [values, setValues] = useState({
     display_name: warrior.display_name,
     civilization: warrior.civilization,
@@ -47,14 +31,18 @@ function WarriorCustomizeDialog({ warrior, onClose, onSaved }) {
   })
   const [error, setError] = useState('')
   const [isSaving, setIsSaving] = useState(false)
-  const availableArchetypes = archetypesByCivilization[values.civilization]
+  const selectedCivilization = civilizations.find(({ value }) => value === values.civilization)
+    || civilizations[0]
+  const availableArchetypes = selectedCivilization.archetypes || []
+  const selectedArchetype = availableArchetypes.find(({ value }) => value === values.archetype)
 
   function changeCivilization(event) {
     const civilization = event.target.value
+    const nextCivilization = civilizations.find((item) => item.value === civilization)
     setValues((current) => ({
       ...current,
       civilization,
-      archetype: defaultArchetype[civilization],
+      archetype: nextCivilization?.archetypes?.[0]?.value || '',
     }))
   }
 
@@ -120,6 +108,9 @@ function WarriorCustomizeDialog({ warrior, onClose, onSaved }) {
                 <option key={value} value={value}>{label}</option>
               ))}
             </select>
+            {selectedArchetype?.description && (
+              <small className="arena-field-hint">{selectedArchetype.description}</small>
+            )}
           </label>
           <label>
             Lema de batalla
@@ -140,7 +131,7 @@ function WarriorCustomizeDialog({ warrior, onClose, onSaved }) {
   )
 }
 
-function WarriorCard({ warrior, onCustomize }) {
+function WarriorCard({ warrior, onCustomize, civilizationNames, archetypeNames }) {
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState('')
   const copyTimer = useRef(null)
@@ -169,10 +160,10 @@ function WarriorCard({ warrior, onCustomize }) {
   return (
     <section className="arena-warrior-card">
       <div className="arena-warrior-emblem">
-        <WarriorEmblem civilization={warrior.civilization} archetype={warrior.archetype} size={90} />
+        <WarriorEmblem civilization={warrior.civilization} archetype={warrior.archetype} level={warrior.level} size={90} />
       </div>
       <div className="min-w-0 flex-1">
-        <p className="arena-kicker">{civilizationNames[warrior.civilization]} · {archetypeNames[warrior.archetype]}</p>
+        <p className="arena-kicker">{civilizationNames[warrior.civilization] || warrior.civilization} · {archetypeNames[warrior.archetype] || warrior.archetype}</p>
         <h2 className="arena-warrior-name">{warrior.display_name}</h2>
         <p className="arena-rank"><Crown size={15} /> Nivel {warrior.level} · {warrior.rank_title}</p>
         <div className="arena-xp-track" role="progressbar" aria-label="Progreso de experiencia" aria-valuenow={warrior.xp_in_level} aria-valuemin={0} aria-valuemax={warrior.xp_for_next_level}>
@@ -191,19 +182,25 @@ function WarriorCard({ warrior, onCustomize }) {
         </button>
         {copyError && <p className="arena-error" role="alert">{copyError}</p>}
       </div>
+      <MedalShowcase
+        medals={warrior.medals || []}
+        catalog={warrior.medal_catalog || []}
+        summary={warrior.medals_summary}
+      />
     </section>
   )
 }
 
-function FriendCard({ friendship, onRemove }) {
+function FriendCard({ friendship, onRemove, civilizationNames, archetypeNames }) {
   const warrior = friendship.warrior_profile
   return (
     <article className="arena-friend-card">
-      <WarriorEmblem civilization={warrior.civilization} archetype={warrior.archetype} size={54} />
+      <WarriorEmblem civilization={warrior.civilization} archetype={warrior.archetype} level={warrior.level} size={54} />
       <div className="min-w-0 flex-1">
         <h3>{warrior.display_name}</h3>
-        <p>{civilizationNames[warrior.civilization]} · {archetypeNames[warrior.archetype]}</p>
+        <p>{civilizationNames[warrior.civilization] || warrior.civilization} · {archetypeNames[warrior.archetype] || warrior.archetype}</p>
         <p className="arena-friend-meta">Nivel {warrior.level} · {numberFormat.format(warrior.xp)} XP · Racha {warrior.active_streak_days ?? 0} días</p>
+        <MedalBadges medals={warrior.featured_medals || []} />
       </div>
       {onRemove && (
         <button type="button" className="arena-icon-button" aria-label={`Eliminar a ${warrior.display_name}`} onClick={() => onRemove(friendship.id)}>
@@ -230,6 +227,21 @@ export function ArenaPage() {
   const [isEditing, setIsEditing] = useState(false)
   const [error, setError] = useState('')
   const [feedback, setFeedback] = useState('')
+  const [pushDismissed, setPushDismissed] = useState(() => {
+    try {
+      return window.sessionStorage.getItem(PUSH_DISMISSED_KEY) === 'true'
+    } catch {
+      return false
+    }
+  })
+
+  const civilizations = warrior?.civilization_options || fallbackCivilizations
+  const civilizationNames = Object.fromEntries(
+    civilizations.map(({ value, label }) => [value, label]),
+  )
+  const archetypeNames = Object.fromEntries(
+    civilizations.flatMap(({ archetypes }) => (archetypes || []).map(({ value, label }) => [value, label])),
+  )
 
   const loadFriends = useCallback(async () => {
     const { data } = await api.get('/arena/friends')
@@ -343,9 +355,26 @@ export function ArenaPage() {
       {error && <p className="arena-error arena-feedback" role="alert">{error}</p>}
       {feedback && <p className="arena-success arena-feedback" role="status">{feedback}</p>}
       {warrior && (
-        <WarriorCard warrior={warrior} onCustomize={() => setIsEditing(true)} />
+        <WarriorCard
+          warrior={warrior}
+          civilizationNames={civilizationNames}
+          archetypeNames={archetypeNames}
+          onCustomize={() => setIsEditing(true)}
+        />
       )}
-      <PushSettings />
+      {!pushDismissed && (
+        <PushSettings
+          compact
+          onDismiss={() => {
+            setPushDismissed(true)
+            try {
+              window.sessionStorage.setItem(PUSH_DISMISSED_KEY, 'true')
+            } catch {
+              // Session dismissal remains local to this mounted view if storage is unavailable.
+            }
+          }}
+        />
+      )}
 
       <div className="arena-tabs" role="tablist" aria-label="Secciones de Arena">
         <button
@@ -413,11 +442,13 @@ export function ArenaPage() {
                   <WarriorEmblem
                     civilization={request.warrior_profile.civilization}
                     archetype={request.warrior_profile.archetype}
+                    level={request.warrior_profile.level}
                     size={54}
                   />
                   <div className="min-w-0 flex-1">
                     <h3>{request.warrior_profile.display_name}</h3>
-                    <p>{civilizationNames[request.warrior_profile.civilization]} · Nivel {request.warrior_profile.level}</p>
+                    <p>{civilizationNames[request.warrior_profile.civilization] || request.warrior_profile.civilization} · Nivel {request.warrior_profile.level}</p>
+                    <MedalBadges medals={request.warrior_profile.featured_medals || []} />
                   </div>
                   <div className="arena-request-actions">
                     <button
@@ -453,6 +484,8 @@ export function ArenaPage() {
                 <FriendCard
                   key={request.id}
                   friendship={request}
+                  civilizationNames={civilizationNames}
+                  archetypeNames={archetypeNames}
                 />
               ))}
             </section>
@@ -472,6 +505,8 @@ export function ArenaPage() {
                 <FriendCard
                   key={friendship.id}
                   friendship={friendship}
+                  civilizationNames={civilizationNames}
+                  archetypeNames={archetypeNames}
                   onRemove={removeFriend}
                 />
               ))
@@ -483,6 +518,7 @@ export function ArenaPage() {
       {isEditing && warrior && (
         <WarriorCustomizeDialog
           warrior={warrior}
+          civilizations={civilizations}
           onClose={() => setIsEditing(false)}
           onSaved={setWarrior}
         />

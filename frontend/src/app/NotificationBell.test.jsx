@@ -143,4 +143,16 @@ describe('NotificationBell', () => {
     expect(screen.getByTestId('current-path')).toHaveTextContent('/arena?battle=77')
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/arena/notifications/18/read'))
   })
+
+  it('exposes complete Push controls in the notification panel configuration', async () => {
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <NotificationBell />
+      </MemoryRouter>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Notificaciones, 2 sin leer' }))
+    fireEvent.click(screen.getByText('Configurar alertas'))
+    expect(await screen.findByRole('heading', { name: 'Notificaciones Push' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Activar notificaciones Push' })).toBeInTheDocument()
+  })
 })

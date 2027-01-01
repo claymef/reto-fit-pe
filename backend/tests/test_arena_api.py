@@ -98,6 +98,38 @@ class ArenaApiTests(TestCase):
         self.assertEqual(invalid.status_code, 400)
         self.assertEqual(invalid.json()["error"]["code"], "arquetipo_invalido")
 
+    def test_new_civilizations_and_archetypes_are_available_and_validated(self):
+        catalog = self._warrior(self.owner)["civilization_options"]
+        self.assertEqual(
+            {item["value"] for item in catalog},
+            {"ROME", "GREECE", "EGYPT", "INCA", "AZTEC", "NORSE"},
+        )
+        selections = (
+            ("INCA", "AUCA_RUNA"),
+            ("AZTEC", "JAGUAR_WARRIOR"),
+            ("NORSE", "VALKYRIE"),
+        )
+        for civilization, archetype in selections:
+            response = self.client.patch(
+                "/api/v1/arena/warrior/me",
+                data={"civilization": civilization, "archetype": archetype},
+                content_type="application/json",
+            )
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(response.json()["civilization"], civilization)
+            self.assertEqual(response.json()["archetype"], archetype)
+
+        invalid_pair = self.client.patch(
+            "/api/v1/arena/warrior/me",
+            data={"civilization": "INCA", "archetype": "GLADIATOR"},
+            content_type="application/json",
+        )
+        self.assertEqual(invalid_pair.status_code, 400)
+        self.assertEqual(
+            invalid_pair.json()["error"]["code"],
+            "arquetipo_invalido",
+        )
+
     def test_request_by_code_sends_notification_and_duplicate_or_own_codes_fail(self):
         owner_code = self._warrior(self.owner)["friend_code"]
         friend_code = self._warrior(self.friend)["friend_code"]

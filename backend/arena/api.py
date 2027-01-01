@@ -12,6 +12,9 @@ from arena.models import (
     InAppNotification,
 )
 from arena.services import (
+    ARCHETYPES_BY_CIVILIZATION,
+    CIVILIZATION_VALUES,
+    DEFAULT_ARCHETYPE_BY_CIVILIZATION,
     ArenaServiceError,
     accept_friendship,
     accept_battle_invitation,
@@ -20,6 +23,7 @@ from arena.services import (
     create_battle_arena,
     decline_battle_invitation,
     decline_friendship,
+    evaluate_and_grant_medals,
     friendship_payload,
     get_warrior_profile,
     notification_payload,
@@ -43,9 +47,20 @@ router = Router()
 
 class WarriorPatchIn(Schema):
     display_name: str | None = Field(None, min_length=1, max_length=80)
-    civilization: Literal["ROME", "GREECE", "EGYPT"] | None = None
+    civilization: Literal["ROME", "GREECE", "EGYPT", "INCA", "AZTEC", "NORSE"] | None = None
     archetype: Literal[
-        "GLADIATOR", "CENTURION", "SPARTAN", "ATHENA", "PHARAOH", "ANUBIS"
+        "GLADIATOR",
+        "CENTURION",
+        "SPARTAN",
+        "ATHENA",
+        "PHARAOH",
+        "ANUBIS",
+        "AUCA_RUNA",
+        "CHASQUI",
+        "EAGLE_WARRIOR",
+        "JAGUAR_WARRIOR",
+        "BERSERKER",
+        "VALKYRIE",
     ] | None = None
     battle_motto: str | None = Field(None, max_length=80)
 
@@ -96,18 +111,6 @@ class PushPreferencesIn(Schema):
     arena_activity: bool | None = None
 
 
-ARCHETYPES_BY_CIVILIZATION = {
-    "ROME": {"GLADIATOR", "CENTURION"},
-    "GREECE": {"SPARTAN", "ATHENA"},
-    "EGYPT": {"PHARAOH", "ANUBIS"},
-}
-DEFAULT_ARCHETYPE_BY_CIVILIZATION = {
-    "ROME": "GLADIATOR",
-    "GREECE": "SPARTAN",
-    "EGYPT": "PHARAOH",
-}
-
-
 def _error_response(status, code, message):
     return JsonResponse(
         {"error": {"code": code, "message": message}},
@@ -126,7 +129,8 @@ def _push_error_response(exc):
 @router.get("/warrior/me")
 def get_my_warrior(request: HttpRequest):
     warrior = get_warrior_profile(request.auth)
-    return warrior_payload(warrior)
+    evaluate_and_grant_medals(request.auth)
+    return warrior_payload(warrior, include_medals=True)
 
 
 @router.patch("/warrior/me")
@@ -134,6 +138,12 @@ def patch_my_warrior(request: HttpRequest, payload: WarriorPatchIn):
     warrior = get_warrior_profile(request.auth)
     changes = payload.model_dump(exclude_unset=True)
     civilization = changes.get("civilization") or warrior.civilization
+    if civilization not in CIVILIZATION_VALUES:
+        return _error_response(
+            400,
+            "civilizacion_invalida",
+            "La civilización elegida no está disponible.",
+        )
     archetype = changes.get("archetype")
     if archetype is None:
         archetype = (
@@ -159,7 +169,7 @@ def patch_my_warrior(request: HttpRequest, payload: WarriorPatchIn):
     warrior.civilization = civilization
     warrior.archetype = archetype
     warrior.save()
-    return warrior_payload(warrior)
+    return warrior_payload(warrior, include_medals=True)
 
 
 @router.get("/friends")

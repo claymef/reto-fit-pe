@@ -18,6 +18,9 @@ class WarriorProfile(models.Model):
         ROME = "ROME", "Roma"
         GREECE = "GREECE", "Grecia"
         EGYPT = "EGYPT", "Egipto"
+        INCA = "INCA", "Inca"
+        AZTEC = "AZTEC", "Azteca"
+        NORSE = "NORSE", "Nórdica"
 
     class Archetype(models.TextChoices):
         GLADIATOR = "GLADIATOR", "Gladiador"
@@ -26,6 +29,12 @@ class WarriorProfile(models.Model):
         ATHENA = "ATHENA", "Estratega de Atenea"
         PHARAOH = "PHARAOH", "Faraón"
         ANUBIS = "ANUBIS", "Guardián de Anubis"
+        AUCA_RUNA = "AUCA_RUNA", "Guerrero Inca"
+        CHASQUI = "CHASQUI", "Chasqui de los Andes"
+        EAGLE_WARRIOR = "EAGLE_WARRIOR", "Guerrero Águila"
+        JAGUAR_WARRIOR = "JAGUAR_WARRIOR", "Guerrero Jaguar"
+        BERSERKER = "BERSERKER", "Berserker"
+        VALKYRIE = "VALKYRIE", "Valquiria"
 
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
@@ -45,7 +54,7 @@ class WarriorProfile(models.Model):
         default=Civilization.ROME,
     )
     archetype = models.CharField(
-        max_length=12,
+        max_length=20,
         choices=Archetype.choices,
         default=Archetype.GLADIATOR,
     )
@@ -65,6 +74,9 @@ class WarriorProfile(models.Model):
             self.Civilization.ROME: ("Legionario", "Centurión", "Legado"),
             self.Civilization.GREECE: ("Hoplita", "Estratega", "Arconte"),
             self.Civilization.EGYPT: ("Escriba", "Guardián", "Faraón"),
+            self.Civilization.INCA: ("Auca", "Chasqui", "Sapa Inca"),
+            self.Civilization.AZTEC: ("Guerrero Águila", "Jaguar", "Cuāuhtli"),
+            self.Civilization.NORSE: ("Drengr", "Berserker", "Jarl"),
         }
         rank_names = civilization_ranks[self.civilization]
         rank_index = min((self.level - 2) // 4, len(rank_names) - 1)
@@ -339,5 +351,38 @@ class ArenaEvent(models.Model):
             models.Index(
                 fields=["arena", "-created_at"],
                 name="arena_event_feed_idx",
+            )
+        ]
+
+
+class WarriorMedal(models.Model):
+    class Tier(models.TextChoices):
+        BRONZE = "BRONZE", "Bronce"
+        SILVER = "SILVER", "Plata"
+        GOLD = "GOLD", "Oro"
+        MYTHIC = "MYTHIC", "Mítico"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="warrior_medals",
+    )
+    code = models.CharField(max_length=50)
+    tier = models.CharField(max_length=10, choices=Tier.choices)
+    arena = models.ForeignKey(
+        BattleArena,
+        on_delete=models.SET_NULL,
+        related_name="warrior_medals",
+        null=True,
+        blank=True,
+    )
+    earned_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-earned_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "code"],
+                name="arena_warrior_medal_unique",
             )
         ]

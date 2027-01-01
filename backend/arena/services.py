@@ -18,6 +18,7 @@ from arena.models import (
     Friendship,
     InAppNotification,
     WarriorProfile,
+    WarriorMedal,
     generate_friend_code,
 )
 
@@ -28,6 +29,143 @@ class ArenaServiceError(Exception):
         self.code = code
         self.message = message
         super().__init__(message)
+
+
+CIVILIZATION_CATALOG = (
+    {
+        "value": "ROME",
+        "label": "Roma",
+        "description": "Disciplina y estrategia de las legiones.",
+        "archetypes": (
+            {"value": "GLADIATOR", "label": "Gladiador", "description": "Fuerza y valor en la arena."},
+            {"value": "CENTURION", "label": "Centurión", "description": "Liderazgo y táctica romana."},
+        ),
+    },
+    {
+        "value": "GREECE",
+        "label": "Grecia",
+        "description": "Sabiduría, equilibrio y coraje helénico.",
+        "archetypes": (
+            {"value": "SPARTAN", "label": "Espartano", "description": "Resistencia forjada en Esparta."},
+            {"value": "ATHENA", "label": "Estratega de Atenea", "description": "Ingenio guiado por la sabiduría."},
+        ),
+    },
+    {
+        "value": "EGYPT",
+        "label": "Egipto",
+        "description": "Legado eterno del Nilo y sus guardianes.",
+        "archetypes": (
+            {"value": "PHARAOH", "label": "Faraón", "description": "Autoridad y esplendor del reino."},
+            {"value": "ANUBIS", "label": "Guardián de Anubis", "description": "Protector del camino y el equilibrio."},
+        ),
+    },
+    {
+        "value": "INCA",
+        "label": "Inca",
+        "description": "Ingenio andino, legado solar y caminos de altura.",
+        "archetypes": (
+            {"value": "AUCA_RUNA", "label": "Guerrero Inca", "description": "Valor al servicio del Tahuantinsuyo."},
+            {"value": "CHASQUI", "label": "Chasqui de los Andes", "description": "Velocidad y constancia entre montañas."},
+        ),
+    },
+    {
+        "value": "AZTEC",
+        "label": "Azteca",
+        "description": "Determinación y fuerza de los pueblos mexicas.",
+        "archetypes": (
+            {"value": "EAGLE_WARRIOR", "label": "Guerrero Águila", "description": "Visión y audacia desde las alturas."},
+            {"value": "JAGUAR_WARRIOR", "label": "Guerrero Jaguar", "description": "Agilidad y poder en la batalla."},
+        ),
+    },
+    {
+        "value": "NORSE",
+        "label": "Nórdica",
+        "description": "Resiliencia y coraje de las sagas del norte.",
+        "archetypes": (
+            {"value": "BERSERKER", "label": "Berserker", "description": "Ímpetu y tenacidad indomable."},
+            {"value": "VALKYRIE", "label": "Valquiria", "description": "Firmeza y determinación legendarias."},
+        ),
+    },
+)
+CIVILIZATION_VALUES = {item["value"] for item in CIVILIZATION_CATALOG}
+ARCHETYPES_BY_CIVILIZATION = {
+    item["value"]: {archetype["value"] for archetype in item["archetypes"]}
+    for item in CIVILIZATION_CATALOG
+}
+DEFAULT_ARCHETYPE_BY_CIVILIZATION = {
+    "ROME": "GLADIATOR",
+    "GREECE": "SPARTAN",
+    "EGYPT": "PHARAOH",
+    "INCA": "AUCA_RUNA",
+    "AZTEC": "EAGLE_WARRIOR",
+    "NORSE": "BERSERKER",
+}
+
+MEDAL_CATALOG = {
+    "FIRST_BLOOD": {
+        "title": "Primera sangre",
+        "description": "Completa tu primera Arena de Batalla.",
+        "tier": WarriorMedal.Tier.BRONZE,
+        "icon": "swords",
+        "requirement": "Completa una Arena de Batalla.",
+    },
+    "DUELIST_VICTOR": {
+        "title": "Vencedor del duelo",
+        "description": "Gana tu primer Duelo 1 vs 1.",
+        "tier": WarriorMedal.Tier.BRONZE,
+        "icon": "crossed-swords",
+        "requirement": "Gana un Duelo 1 vs 1.",
+    },
+    "COLISEUM_CHAMPION": {
+        "title": "Campeón del Coliseo",
+        "description": "Gana una Arena Grupal.",
+        "tier": WarriorMedal.Tier.SILVER,
+        "icon": "laurel",
+        "requirement": "Gana una Arena de Coliseo Grupal.",
+    },
+    "BEAST_SLAYER": {
+        "title": "Matabestias",
+        "description": "Derrota a tu primer Jefe Cooperativo.",
+        "tier": WarriorMedal.Tier.SILVER,
+        "icon": "beast",
+        "requirement": "Derrota a un Jefe Cooperativo.",
+    },
+    "TRIPLE_CROWN": {
+        "title": "Triple corona",
+        "description": "Acumula 3 victorias en batallas.",
+        "tier": WarriorMedal.Tier.GOLD,
+        "icon": "crown",
+        "requirement": "Gana tres batallas.",
+    },
+    "TITAN_OUTPUT": {
+        "title": "Fuerza de titán",
+        "description": "Supera 2,500 kcal activas o 300 minutos en una Arena.",
+        "tier": WarriorMedal.Tier.GOLD,
+        "icon": "flame",
+        "requirement": "Supera 2,500 kcal activas o 300 minutos en una Arena.",
+    },
+    "IRON_PRECISION": {
+        "title": "Precisión de hierro",
+        "description": "Alcanza 500 puntos de Precisión Calórica respetando el piso saludable.",
+        "tier": WarriorMedal.Tier.SILVER,
+        "icon": "target",
+        "requirement": "Alcanza 500 puntos en Precisión Calórica; los días bajo 1,200 kcal no suman.",
+    },
+    "RELENTLESS_CONSISTENCY": {
+        "title": "Constancia implacable",
+        "description": "Registra actividad todos los días en una Arena de 7 días o más.",
+        "tier": WarriorMedal.Tier.SILVER,
+        "icon": "calendar-check",
+        "requirement": "Completa el 100% de los días de una Arena de al menos 7 días.",
+    },
+    "GOD_SLAYER": {
+        "title": "Matadioses",
+        "description": "Derrota a un Jefe Nivel Dios.",
+        "tier": WarriorMedal.Tier.MYTHIC,
+        "icon": "star",
+        "requirement": "Derrota a un Jefe Nivel Dios.",
+    },
+}
 
 
 def _display_name_for(user):
@@ -227,7 +365,104 @@ def remove_friendship(user, friendship_id):
     friendship.delete()
 
 
-def warrior_payload(warrior, *, include_streak=False):
+def _medal_payload(medal):
+    details = MEDAL_CATALOG.get(medal.code, {})
+    return {
+        "code": medal.code,
+        "title": details.get("title", medal.code.replace("_", " ").title()),
+        "description": details.get("description", ""),
+        "tier": medal.tier,
+        "icon": details.get("icon", "medal"),
+        "requirement": details.get("requirement", ""),
+        "earned_at": medal.earned_at.isoformat(),
+    }
+
+
+def _medal_sort_key(medal):
+    tier_order = {
+        WarriorMedal.Tier.MYTHIC: 4,
+        WarriorMedal.Tier.GOLD: 3,
+        WarriorMedal.Tier.SILVER: 2,
+        WarriorMedal.Tier.BRONZE: 1,
+    }
+    return tier_order.get(medal.tier, 0), medal.earned_at
+
+
+def featured_medals(user, limit=3):
+    medals = list(WarriorMedal.objects.filter(user=user))
+    medals.sort(key=_medal_sort_key, reverse=True)
+    return [_medal_payload(medal) for medal in medals[:limit]]
+
+
+def evaluate_and_grant_medals(user, arena=None):
+    warrior = get_warrior_profile(user)
+    participations = list(
+        ArenaParticipant.objects.filter(
+            user=user,
+            status=ArenaParticipant.Status.JOINED,
+            arena__status=BattleArena.Status.COMPLETED,
+        )
+        .select_related("arena")
+        .order_by("arena__created_at", "arena_id")
+    )
+    earned = {}
+    if participations:
+        earned["FIRST_BLOOD"] = participations[0].arena
+
+    for participation in participations:
+        completed_arena = participation.arena
+        if participation.is_winner:
+            if completed_arena.mode == BattleArena.Mode.DUEL_1V1:
+                earned.setdefault("DUELIST_VICTOR", completed_arena)
+            elif completed_arena.mode == BattleArena.Mode.COLISEUM_GROUP:
+                earned.setdefault("COLISEUM_CHAMPION", completed_arena)
+            elif completed_arena.mode == BattleArena.Mode.COOP_BOSS:
+                earned.setdefault("BEAST_SLAYER", completed_arena)
+                if getattr(completed_arena, "boss_level", None) == "GOD":
+                    earned.setdefault("GOD_SLAYER", completed_arena)
+
+        if (
+            completed_arena.metric == BattleArena.Metric.ACTIVE_KCAL
+            and participation.score > 2500
+        ) or (
+            completed_arena.metric == BattleArena.Metric.WORKOUT_MINUTES
+            and participation.score > 300
+        ):
+            earned.setdefault("TITAN_OUTPUT", completed_arena)
+        if (
+            completed_arena.metric == BattleArena.Metric.CALORIE_PRECISION
+            and participation.score >= 500
+        ):
+            earned.setdefault("IRON_PRECISION", completed_arena)
+        if (
+            completed_arena.metric == BattleArena.Metric.CONSISTENCY_DAYS
+            and completed_arena.duration_days >= 7
+            and participation.score >= completed_arena.duration_days * 100
+        ):
+            earned.setdefault("RELENTLESS_CONSISTENCY", completed_arena)
+
+    if warrior.wins_count >= 3:
+        earned.setdefault(
+            "TRIPLE_CROWN",
+            arena if arena is not None and arena.status == BattleArena.Status.COMPLETED else None,
+        )
+
+    created = []
+    for code, qualifying_arena in earned.items():
+        medal, was_created = WarriorMedal.objects.get_or_create(
+            user=user,
+            code=code,
+            defaults={
+                "tier": MEDAL_CATALOG[code]["tier"],
+                "arena": qualifying_arena,
+            },
+        )
+        if was_created:
+            created.append(medal)
+    return created
+
+
+def warrior_payload(warrior, *, include_streak=False, include_medals=False):
     payload = {
         "id": warrior.id,
         "friend_code": warrior.friend_code,
@@ -241,7 +476,20 @@ def warrior_payload(warrior, *, include_streak=False):
         "xp_in_level": warrior.xp_in_level,
         "xp_for_next_level": 1000,
         "wins_count": warrior.wins_count,
+        "featured_medals": featured_medals(warrior.user),
     }
+    if include_medals:
+        medals = list(WarriorMedal.objects.filter(user=warrior.user))
+        medals.sort(key=_medal_sort_key, reverse=True)
+        payload["medals"] = [_medal_payload(medal) for medal in medals]
+        payload["medals_summary"] = {
+            "unlocked": len(medals),
+            "total": len(MEDAL_CATALOG),
+        }
+        payload["medal_catalog"] = [
+            {"code": code, **details} for code, details in MEDAL_CATALOG.items()
+        ]
+        payload["civilization_options"] = list(CIVILIZATION_CATALOG)
     if include_streak:
         payload["active_streak_days"] = daily_summary(
             warrior.user, timezone.localdate()
@@ -657,6 +905,7 @@ def send_arena_nudge(user, arena_id, message, target_participant_id=None):
             body=f"{sender_name}: {message}",
             payload={"arena_id": arena.id},
         )
+    evaluate_and_grant_medals(user, arena=arena)
     return event
 
 
@@ -911,6 +1160,8 @@ def _finish_battle_arena(arena, participants, boss_defeated=False):
                 "xp_earned": participant.xp_earned,
             },
         )
+    for participant in joined:
+        evaluate_and_grant_medals(participant.user, arena=arena)
 
 
 @transaction.atomic
@@ -975,6 +1226,7 @@ def _participant_payload(participant):
             "level": warrior.level,
             "xp": warrior.xp,
             "rank_title": warrior.rank_title,
+            "featured_medals": featured_medals(warrior.user),
         },
     }
 

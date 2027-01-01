@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, ChevronDown, Clock3, Crown, RefreshCw, Shield, Swords, Trophy, Users, X } from 'lucide-react'
 import api from '../../api/client'
+import { MedalBadges } from './MedalShowcase'
 import { WarriorEmblem } from './WarriorEmblem'
 
 const modes = [
@@ -28,7 +29,14 @@ const presets = [
 const modeNames = Object.fromEntries(modes.map(({ value, label }) => [value, label]))
 const metricNames = Object.fromEntries(metrics.map(({ value, label }) => [value, label]))
 const bossNames = Object.fromEntries(bosses.map(({ value, label }) => [value, label]))
-const civilizationNames = { ROME: 'Roma', GREECE: 'Grecia', EGYPT: 'Egipto' }
+const civilizationNames = {
+  ROME: 'Roma',
+  GREECE: 'Grecia',
+  EGYPT: 'Egipto',
+  INCA: 'Inca',
+  AZTEC: 'Azteca',
+  NORSE: 'Nórdica',
+}
 const numberFormat = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 1 })
 
 function errorMessage(error, fallback) {
@@ -247,6 +255,7 @@ function BattleCreateDialog({ friends, onClose, onCreated, onGoFriends }) {
                       <WarriorEmblem
                         civilization={warrior.civilization}
                         archetype={warrior.archetype}
+                        level={warrior.level}
                         size={42}
                       />
                       <span>
@@ -566,10 +575,12 @@ function BattleDetail({ arenaId, onBack }) {
               <WarriorEmblem
                 civilization={participant.warrior_profile.civilization}
                 archetype={participant.warrior_profile.archetype}
+                level={participant.warrior_profile.level}
                 size={76}
               />
               <p>{participant.warrior_profile.display_name}</p>
               <small>Nivel {participant.warrior_profile.level}</small>
+              <MedalBadges medals={participant.warrior_profile.featured_medals || []} />
               <strong>{numberFormat.format(participant.score)} <small>{scoreUnit(arena.metric)}</small></strong>
               <span className="arena-score-track">
                 <span style={{ width: `${(participant.score / maxScore) * 100}%` }} />
@@ -600,6 +611,7 @@ function BattleDetail({ arenaId, onBack }) {
               <WarriorEmblem
                 civilization={participant.warrior_profile.civilization}
                 archetype={participant.warrior_profile.archetype}
+                level={participant.warrior_profile.level}
                 size={46}
               />
               <div className="min-w-0 flex-1">
@@ -609,6 +621,7 @@ function BattleDetail({ arenaId, onBack }) {
                     || participant.warrior_profile.civilization}
                   {' · '}Nivel {participant.warrior_profile.level}
                 </small>
+                <MedalBadges medals={participant.warrior_profile.featured_medals || []} />
                 <span className="arena-score-track">
                   <span style={{ width: `${(participant.score / maxScore) * 100}%` }} />
                 </span>
@@ -653,9 +666,11 @@ function BattleDetail({ arenaId, onBack }) {
                 <WarriorEmblem
                   civilization={participant.warrior_profile.civilization}
                   archetype={participant.warrior_profile.archetype}
+                  level={participant.warrior_profile.level}
                   size={42}
                 />
                 <span>{participant.warrior_profile.display_name}</span>
+                <MedalBadges medals={participant.warrior_profile.featured_medals || []} />
                 <strong>{numberFormat.format(participant.score)} {scoreUnit(arena.metric)}</strong>
               </article>
             ))}
