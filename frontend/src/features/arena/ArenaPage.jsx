@@ -3,6 +3,7 @@ import { Check, Copy, Crown, Pencil, Send, Shield, Swords, Users, X } from 'luci
 import { useSearchParams } from 'react-router-dom'
 import api from '../../api/client'
 import { ArenaBattles } from './ArenaBattles'
+import { PushSettings } from './PushSettings'
 import { WarriorEmblem } from './WarriorEmblem'
 
 const civilizations = [
@@ -215,6 +216,8 @@ function FriendCard({ friendship, onRemove }) {
 
 export function ArenaPage() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const [selectedBattleId, setSelectedBattleId] = useState(null)
+  const handledDeepLink = useRef(null)
   const activeTab = searchParams.get('tab') === 'friends' ? 'friends' : 'battles'
   const [warrior, setWarrior] = useState(null)
   const [friendLists, setFriendLists] = useState({
@@ -255,6 +258,30 @@ export function ArenaPage() {
     return () => window.clearTimeout(timerId)
   }, [loadArena])
 
+  useEffect(() => {
+    const battleId = searchParams.get('arenaId') || searchParams.get('battle')
+    if (!battleId) {
+      handledDeepLink.current = null
+      return
+    }
+    if (handledDeepLink.current !== battleId) {
+      handledDeepLink.current = battleId
+      setSelectedBattleId(battleId)
+      const url = new URL(window.location.href)
+      const browserBattleId = url.searchParams.get('arenaId') || url.searchParams.get('battle')
+      if (browserBattleId === battleId) {
+        url.searchParams.delete('arenaId')
+        url.searchParams.delete('battle')
+        if (url.searchParams.get('tab') === 'arena') url.searchParams.delete('tab')
+        window.history.replaceState(
+          window.history.state,
+          '',
+          `${url.pathname}${url.search}${url.hash}`,
+        )
+      }
+    }
+  }, [searchParams])
+
   async function sendFriendRequest(event) {
     event.preventDefault()
     setError('')
@@ -294,6 +321,7 @@ export function ArenaPage() {
   }
 
   function selectTab(tab) {
+    setSelectedBattleId(null)
     setSearchParams(tab === 'friends' ? { tab: 'friends' } : {}, { replace: true })
   }
 
@@ -317,6 +345,7 @@ export function ArenaPage() {
       {warrior && (
         <WarriorCard warrior={warrior} onCustomize={() => setIsEditing(true)} />
       )}
+      <PushSettings />
 
       <div className="arena-tabs" role="tablist" aria-label="Secciones de Arena">
         <button
@@ -343,11 +372,13 @@ export function ArenaPage() {
       {activeTab === 'battles' ? (
         <ArenaBattles
           friends={friendLists.friends}
-          battleId={searchParams.get('battle')}
-          onOpenBattle={(arenaId) => setSearchParams({ battle: String(arenaId) })}
+          battleId={selectedBattleId || searchParams.get('battle') || searchParams.get('arenaId')}
+          onOpenBattle={(arenaId) => setSelectedBattleId(String(arenaId))}
           onCloseBattle={() => {
+            setSelectedBattleId(null)
             const nextParams = new URLSearchParams(searchParams)
             nextParams.delete('battle')
+            nextParams.delete('arenaId')
             setSearchParams(nextParams)
           }}
           onGoFriends={() => selectTab('friends')}

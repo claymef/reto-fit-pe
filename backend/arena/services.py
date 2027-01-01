@@ -58,7 +58,7 @@ def get_warrior_profile(user):
 
 
 def _create_notification(recipient, actor, kind, title, body, payload):
-    return InAppNotification.objects.create(
+    notification = InAppNotification.objects.create(
         recipient=recipient,
         actor=actor,
         kind=kind,
@@ -66,6 +66,14 @@ def _create_notification(recipient, actor, kind, title, body, payload):
         body=body[:280],
         payload=payload,
     )
+    from arena.push import dispatch_notification_push
+
+    transaction.on_commit(
+        lambda notification_id=notification.id: dispatch_notification_push(
+            notification_id
+        )
+    )
+    return notification
 
 
 def _notify_friend_accepted(friendship, recipient, actor):

@@ -29,6 +29,14 @@ from arena.services import (
     sync_arena_scores,
     warrior_payload,
 )
+from arena.push import (
+    PushServiceError,
+    get_push_status,
+    send_test_push,
+    subscribe_user,
+    unsubscribe_user,
+    update_push_preferences,
+)
 
 router = Router()
 
@@ -66,6 +74,28 @@ class ArenaNudgeIn(Schema):
     target_participant_id: int | None = None
 
 
+class PushSubscriptionKeysIn(Schema):
+    p256dh: str = Field(..., min_length=1, max_length=128)
+    auth: str = Field(..., min_length=1, max_length=64)
+
+
+class PushSubscriptionIn(Schema):
+    endpoint: str = Field(..., min_length=16, max_length=2048)
+    keys: PushSubscriptionKeysIn
+    user_agent: str | None = Field(None, max_length=255)
+
+
+class PushUnsubscribeIn(Schema):
+    endpoint: str = Field(..., min_length=16, max_length=2048)
+
+
+class PushPreferencesIn(Schema):
+    enabled: bool | None = None
+    friend_requests: bool | None = None
+    battle_invites: bool | None = None
+    arena_activity: bool | None = None
+
+
 ARCHETYPES_BY_CIVILIZATION = {
     "ROME": {"GLADIATOR", "CENTURION"},
     "GREECE": {"SPARTAN", "ATHENA"},
@@ -86,6 +116,10 @@ def _error_response(status, code, message):
 
 
 def _service_error_response(exc):
+    return _error_response(exc.status, exc.code, exc.message)
+
+
+def _push_error_response(exc):
     return _error_response(exc.status, exc.code, exc.message)
 
 
@@ -242,6 +276,63 @@ def post_mark_all_notifications_read(request: HttpRequest):
         is_read=False,
     ).update(is_read=True)
     return {"message": "Todas las notificaciones se marcaron como leídas."}
+
+
+@router.get("/push/status")
+def get_push_settings(request: HttpRequest):
+    return get_push_status(request.auth)
+
+
+@router.post("/push/subscribe")
+def post_push_subscription(request: HttpRequest, payload: PushSubscriptionIn):
+    try:
+        subscription = subscribe_user(
+            request.auth,
+            endpoint=payload.endpoint,
+            p256dh=payload.keys.p256dh,
+            auth=payload.keys.auth,
+            user_agent=payload.user_agent or "",
+        )
+    except PushServiceError as exc:
+        return _push_error_response(exc)
+    return {
+        "message": "Este dispositivo quedó suscrito a las notificaciones Push.",
+        "id": subscription.id,
+    }
+
+
+@router.post("/push/unsubscribe")
+def post_push_unsubscription(request: HttpRequest, payload: PushUnsubscribeIn):
+    try:
+        removed = unsubscribe_user(request.auth, payload.endpoint)
+    except PushServiceError as exc:
+        return _push_error_response(exc)
+    return {
+        "message": "Se revocó la suscripción Push de este dispositivo.",
+        "removed": removed,
+    }
+
+
+@router.patch("/push/preferences")
+def patch_push_preferences(request: HttpRequest, payload: PushPreferencesIn):
+    changes = payload.model_dump(exclude_unset=True, exclude_none=True)
+    return update_push_preferences(request.auth, changes)
+
+
+@router.post("/push/test")
+def post_test_push(request: HttpRequest):
+    try:
+        result = send_test_push(request.auth)
+    except PushServiceError as exc:
+        return _push_error_response(exc)
+    return {
+        "message": (
+            "La notificación de prueba se envió."
+            if result["sent"]
+            else "No se pudo entregar la notificación de prueba."
+        ),
+        **result,
+    }
 
 
 @router.get("/battles")

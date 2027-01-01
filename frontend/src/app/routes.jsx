@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { LoginForm } from '../auth/LoginForm'
 import { RegisterForm } from '../auth/RegisterForm'
 import { useAuth } from '../auth/useAuth'
@@ -18,6 +18,23 @@ function RouteLoading({ label }) {
     <main className="route-loading" role="status" aria-label={`Cargando ${label}`}>
       <div className="skeleton skeleton-block" />
     </main>
+  )
+}
+
+function DashboardOrArenaRoute() {
+  const { search } = useLocation()
+  const params = new URLSearchParams(search)
+  const arenaId = params.get('arenaId') || params.get('battle')
+  if (params.get('tab') === 'arena' || arenaId) {
+    const target = arenaId
+      ? `/arena?arenaId=${encodeURIComponent(arenaId)}`
+      : '/arena'
+    return <Navigate to={target} replace />
+  }
+  return (
+    <ProtectedRoute>
+      <DailyDashboard />
+    </ProtectedRoute>
   )
 }
 
@@ -54,11 +71,7 @@ export function AppRoutes() {
       />
       <Route
         path="/"
-        element={
-          <ProtectedRoute>
-            <DailyDashboard />
-          </ProtectedRoute>
-        }
+        element={<DashboardOrArenaRoute />}
       />
       <Route
         path="/nutrition"

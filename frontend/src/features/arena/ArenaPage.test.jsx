@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { BrowserRouter, MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import api from '../../api/client'
 import { ArenaPage } from './ArenaPage'
@@ -282,6 +282,32 @@ describe('ArenaPage', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Aceptaste el reto. ¡La Arena está en vivo!',
     )
+  })
+
+  it('opens a battle from a Push deep link using arenaId', async () => {
+    renderArena('/arena?arenaId=22')
+
+    expect(await screen.findByRole('heading', { name: 'Reto de prueba' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Marcador del duelo' })).toBeInTheDocument()
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/arena/battles/22'))
+  })
+
+  it('removes the deep-link query from browser history after opening the battle', async () => {
+    const originalUrl = window.location.href
+    window.history.replaceState({}, '', '/arena?arenaId=22')
+    const view = render(
+      <BrowserRouter>
+        <ArenaPage />
+      </BrowserRouter>,
+    )
+
+    try {
+      expect(await screen.findByRole('heading', { name: 'Reto de prueba' })).toBeInTheDocument()
+      await waitFor(() => expect(window.location.search).toBe(''))
+    } finally {
+      view.unmount()
+      window.history.replaceState({}, '', originalUrl)
+    }
   })
 
   it('shows cooperative boss details and sends a nudge to the squad', async () => {

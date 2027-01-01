@@ -168,6 +168,39 @@ class InAppNotification(models.Model):
         ]
 
 
+class PushPreference(models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="arena_push_preference",
+    )
+    enabled = models.BooleanField(default=True)
+    friend_requests = models.BooleanField(default=True)
+    battle_invites = models.BooleanField(default=True)
+    arena_activity = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class PushSubscription(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="arena_push_subscriptions",
+    )
+    endpoint = models.URLField(max_length=2048, unique=True)
+    p256dh = models.CharField(max_length=128)
+    auth = models.CharField(max_length=64)
+    user_agent = models.CharField(max_length=255, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at", "-id"]
+        indexes = [
+            models.Index(fields=["user", "-updated_at"], name="arena_push_user_date_idx"),
+        ]
+
+
 class BattleArena(models.Model):
     class Mode(models.TextChoices):
         DUEL_1V1 = "DUEL_1V1", "Duelo 1 vs 1"

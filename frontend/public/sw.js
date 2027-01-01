@@ -63,3 +63,56 @@ self.addEventListener('fetch', (event) => {
     )
   }
 })
+
+self.addEventListener('push', (event) => {
+  let payload = {}
+  try {
+    const parsedPayload = event.data ? event.data.json() : {}
+    payload = parsedPayload && typeof parsedPayload === 'object' ? parsedPayload : {}
+  } catch {
+    payload = { body: event.data?.text() || '' }
+  }
+
+  const title = payload.title || 'RetoFit PE'
+  const notificationOptions = {
+    body: payload.body || 'Tienes una novedad en tu Arena.',
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
+    tag: payload.tag || 'retofit-notification',
+    data: { url: payload.url || '/arena' },
+  }
+  event.waitUntil(self.registration.showNotification(title, notificationOptions))
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const requestedUrl = event.notification.data?.url || '/arena'
+  let targetUrl = new URL('/arena', self.location.origin).href
+  try {
+    const destination = new URL(requestedUrl, self.location.origin)
+    if (destination.origin === self.location.origin) targetUrl = destination.href
+  } catch {
+    console.warn('Se ignoró una URL inválida en una notificación Push.')
+  }
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      .then(async (clients) => {
+        const existingClient = clients.find((client) => (
+          new URL(client.url).origin === self.location.origin
+        ))
+        if (existingClient) {
+          try {
+            if (typeof existingClient.navigate === 'function') {
+              await existingClient.navigate(targetUrl)
+            }
+            await existingClient.focus()
+            return
+          } catch {
+            console.warn('No se pudo enfocar la ventana existente de RetoFit PE.')
+          }
+        }
+        await self.clients.openWindow(targetUrl)
+      }),
+  )
+})

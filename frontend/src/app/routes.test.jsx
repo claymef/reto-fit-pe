@@ -142,4 +142,11 @@ describe('AppRoutes module navigation', () => {
     expect(await screen.findByRole('heading', { name: heading }, { timeout: 5000 })).toBeInTheDocument()
     expect(screen.getByRole('complementary', { name: 'Navegación principal' })).toBeInTheDocument()
   })
+
+  it('routes a root Arena deep link to the Arena view', async () => {
+    renderRoutes('/?tab=arena')
+
+    expect(await screen.findByRole('heading', { name: 'Arena' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('current-path')).toHaveTextContent('/arena'))
+  })
 })

@@ -158,6 +158,9 @@ GEMINI_FALLBACK_MODELS = [
     ).split(",")
     if model.strip()
 ]
+VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "").strip()
+VAPID_PRIVATE_KEY = os.getenv("VAPID_PRIVATE_KEY", "").strip()
+VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "").strip()
 TIME_ZONE = "America/Lima"
 USE_TZ = True
 LANGUAGE_CODE = "es-pe"
