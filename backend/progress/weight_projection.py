@@ -1,11 +1,19 @@
 from datetime import date, timedelta
 from decimal import Decimal
+from math import ceil
 
+from django.db.models import Sum
+from django.utils import timezone
+
+from dashboard.services import exercise_calorie_bonus
 from nutrition.models import MealItem
+from training.models import ExerciseSession
 
 WEEK_KCAL = Decimal("7700")
 EMA_ALPHA = 0.2
 MAX_PROJECTION_DAYS = 730
+DEFAULT_LOSS_DEFICIT_KCAL = Decimal("550")
+DEFAULT_GAIN_SURPLUS_KCAL = Decimal("275")
 
 
 def consolidate_daily_weights(weigh_ins):
@@ -92,6 +100,291 @@ def iso_date(day):
     return day.isoformat()
 
 
+def _safe_target_date(today, days):
+    if days is None or days > (date.max - today).days:
+        return None
+    return iso_date(today + timedelta(days=days))
+
+
+def calculate_days_to_goal(current_weight, target_weight, daily_deficit, direction):
+    if current_weight is None or target_weight is None or direction not in (-1, 1):
+        return None
+    remaining = (
+        float(current_weight) - float(target_weight)
+        if direction < 0
+        else float(target_weight) - float(current_weight)
+    )
+    if remaining <= 0:
+        return 0
+    aligned = (direction < 0 and daily_deficit > 0) or (
+        direction > 0 and daily_deficit < 0
+    )
+    if not aligned:
+        return None
+    return ceil(remaining * float(WEEK_KCAL) / abs(float(daily_deficit)))
+
+
+def build_execution_forecast(
+    owner,
+    profile,
+    current_weight,
+    target_weight,
+    *,
+    today=None,
+    goal_direction=None,
+):
+    today = today or timezone.localdate()
+    start_day = today - timedelta(days=13)
+    meal_totals = {
+        row["meal__date"]: row["consumed"] or Decimal("0")
+        for row in (
+            MealItem.objects.filter(
+                meal__owner=owner,
+                meal__date__range=(start_day, today),
+                kcal_total__isnull=False,
+            )
+            .values("meal__date")
+            .annotate(consumed=Sum("kcal_total"))
+        )
+    }
+    logged_days = sorted(meal_totals)
+    exercise_totals = {
+        row["date"]: row["burned"] or Decimal("0")
+        for row in (
+            ExerciseSession.objects.filter(
+                owner=owner,
+                date__range=(start_day, today),
+                estimated_kcal__isnull=False,
+            )
+            .values("date")
+            .annotate(burned=Sum("estimated_kcal"))
+        )
+    }
+    avg_consumed = (
+        sum(meal_totals.values(), Decimal("0")) / len(logged_days)
+        if logged_days
+        else None
+    )
+    avg_exercise = (
+        sum(
+            (exercise_totals.get(day, Decimal("0")) for day in logged_days),
+            Decimal("0"),
+        )
+        / len(logged_days)
+        if logged_days
+        else None
+    )
+
+    planned_intake = getattr(profile, "daily_calorie_goal_kcal", None)
+    tdee = getattr(profile, "base_tdee_kcal", None)
+    planned_deficit = Decimal("0")
+    if goal_direction in (-1, 1):
+        if planned_intake is not None and tdee is not None:
+            energy_difference = Decimal(str(tdee)) - Decimal(str(planned_intake))
+            if goal_direction < 0 and energy_difference > 0:
+                planned_deficit = energy_difference
+            elif goal_direction > 0 and energy_difference < 0:
+                planned_deficit = energy_difference
+            else:
+                planned_deficit = (
+                    DEFAULT_LOSS_DEFICIT_KCAL
+                    if goal_direction < 0
+                    else -DEFAULT_GAIN_SURPLUS_KCAL
+                )
+        else:
+            planned_deficit = (
+                DEFAULT_LOSS_DEFICIT_KCAL
+                if goal_direction < 0
+                else -DEFAULT_GAIN_SURPLUS_KCAL
+            )
+    intake_variance = (
+        Decimal(planned_intake) - avg_consumed
+        if planned_intake is not None and avg_consumed is not None
+        else None
+    )
+    exercise_mode = getattr(profile, "exercise_calorie_mode", "FIXED") or "FIXED"
+    uncompensated_exercise = (
+        sum(
+            (
+                exercise_totals.get(day, Decimal("0"))
+                - exercise_calorie_bonus(
+                    profile, exercise_totals.get(day, Decimal("0"))
+                )
+                for day in logged_days
+            ),
+            Decimal("0"),
+        ) / len(logged_days)
+        if avg_exercise is not None
+        else None
+    )
+
+    # The planned deficit is signed: positive means weight loss; negative means
+    # a planned surplus. Only exercise calories not already returned as a meal
+    # goal bonus are added, preventing HALF/FULL modes from double-counting them.
+    effective_deficit = (
+        planned_deficit + intake_variance + uncompensated_exercise
+        if intake_variance is not None and uncompensated_exercise is not None
+        else None
+    )
+    planned_weekly_rate = float(
+        -planned_deficit * Decimal("7") / WEEK_KCAL
+    )
+    real_weekly_rate = (
+        float(-effective_deficit * Decimal("7") / WEEK_KCAL)
+        if effective_deficit is not None
+        else None
+    )
+
+    reached = False
+    if current_weight is not None and target_weight is not None:
+        difference = float(target_weight) - float(current_weight)
+        direction = goal_direction
+        reached = (
+            abs(difference) <= 0.01
+            or (direction == -1 and difference >= -0.01)
+            or (direction == 1 and difference <= 0.01)
+        )
+
+    message = None
+    planned_days = None
+    real_days = None
+    days_saved_or_added = None
+    if reached:
+        status = "goal_reached"
+        trend_label = "goal_reached"
+        planned_days = 0
+        real_days = 0
+        days_saved_or_added = 0
+        pace_status = "sustainable"
+        pace_note = "Tu peso actual ya alcanzó la meta."
+    elif len(logged_days) < 3:
+        status = "insufficient_logs"
+        trend_label = "insufficient_logs"
+        message = "Registra comidas en al menos 3 días de los últimos 14 para estimar tu ritmo real."
+        pace_status = "insufficient_logs"
+        pace_note = "Aún faltan registros de comida para evaluar tu ritmo y su sostenibilidad."
+    elif (
+        current_weight is None
+        or target_weight is None
+        or goal_direction not in (-1, 1)
+        or planned_intake is None
+        or effective_deficit is None
+    ):
+        status = "insufficient_data"
+        trend_label = "insufficient_logs"
+        message = "Completa tu peso actual y tu peso meta para estimar el tiempo restante."
+        pace_status = "maintenance_or_surplus"
+        pace_note = "Completa tu perfil para evaluar el ritmo hacia tu meta."
+    else:
+        status = "available"
+        planned_days = calculate_days_to_goal(
+            current_weight, target_weight, planned_deficit, goal_direction
+        )
+        real_days = calculate_days_to_goal(
+            current_weight, target_weight, effective_deficit or Decimal("0"), goal_direction
+        )
+        is_moving_toward_goal = real_days is not None
+        if planned_days is not None and real_days is not None:
+            days_saved_or_added = planned_days - real_days
+            if days_saved_or_added == 0:
+                trend_label = "on_plan"
+            elif days_saved_or_added > 0:
+                trend_label = "faster"
+            else:
+                trend_label = "slower"
+        else:
+            trend_label = "moving_away"
+
+        minimum_intake = max(
+            Decimal("1200"),
+            Decimal(str(getattr(profile, "bmr_kcal", None) or Decimal("0"))),
+        )
+        weight_loss_rate = (
+            max(0, -real_weekly_rate)
+            if real_weekly_rate is not None
+            else 0
+        )
+        if (
+            avg_consumed is not None and avg_consumed < minimum_intake
+        ) or weight_loss_rate > 1:
+            pace_status = "aggressive_warning"
+            pace_note = (
+                "Este ritmo puede aumentar la fatiga y la pérdida muscular. "
+                "Mantén un déficit sostenible y consulta a un profesional de salud."
+            )
+        elif (
+            goal_direction < 0
+            and is_moving_toward_goal
+            and Decimal("0.25") <= Decimal(str(weight_loss_rate)) <= Decimal("1")
+        ):
+            pace_status = "sustainable"
+            pace_note = "Tu ritmo estimado está dentro de un rango sostenible."
+        else:
+            pace_status = "maintenance_or_surplus"
+            pace_note = "El balance estimado no acerca tu peso a la meta con un ritmo de pérdida sostenible."
+
+    planned_target_date = (
+        today.isoformat()
+        if reached
+        else None
+        if trend_label == "moving_away"
+        else _safe_target_date(today, planned_days)
+    )
+    real_target_date = (
+        today.isoformat()
+        if reached
+        else _safe_target_date(today, real_days)
+    )
+
+    execution_series = []
+    if current_weight is not None and target_weight is not None and reached:
+        execution_series = [{"date": today.isoformat(), "weight": round(float(current_weight), 3)}]
+    elif real_days is not None and effective_deficit is not None:
+        daily_change = -float(effective_deficit) / float(WEEK_KCAL)
+        series_days = min(real_days, MAX_PROJECTION_DAYS)
+        for offset in range(series_days + 1):
+            weight = float(current_weight) + daily_change * offset
+            if offset == real_days:
+                weight = float(target_weight)
+            execution_series.append({
+                "date": (today + timedelta(days=offset)).isoformat(),
+                "weight": round(weight, 3),
+            })
+
+    return {
+        "status": status,
+        "message": message,
+        "avg_consumed_kcal": round(float(avg_consumed), 1) if avg_consumed is not None else None,
+        "avg_exercise_kcal": round(float(avg_exercise), 1) if avg_exercise is not None else None,
+        "planned_daily_intake_kcal": round(float(planned_intake), 1) if planned_intake is not None else None,
+        "planned_daily_deficit_kcal": round(float(planned_deficit), 1),
+        "intake_variance_kcal": round(float(intake_variance), 1) if intake_variance is not None else None,
+        "uncompensated_exercise_kcal_avg": round(float(uncompensated_exercise), 1) if uncompensated_exercise is not None else None,
+        "effective_daily_deficit_kcal": round(float(effective_deficit), 1) if effective_deficit is not None else None,
+        "exercise_calorie_mode": exercise_mode,
+        "current_weight_kg": round(float(current_weight), 2) if current_weight is not None else None,
+        "target_weight_kg": round(float(target_weight), 2) if target_weight is not None else None,
+        "goal_direction": goal_direction,
+        "bmr_kcal": round(float(getattr(profile, "bmr_kcal", None)), 1)
+        if getattr(profile, "bmr_kcal", None) is not None
+        else None,
+        "planned_days_to_goal": planned_days,
+        "planned_months_to_goal": round(planned_days / 30.4375, 1) if planned_days is not None else None,
+        "planned_target_date": planned_target_date,
+        "planned_weekly_rate_kg": round(planned_weekly_rate, 3),
+        "real_execution_days_to_goal": real_days,
+        "real_execution_months_to_goal": round(real_days / 30.4375, 1) if real_days is not None else None,
+        "real_execution_target_date": real_target_date,
+        "real_execution_weekly_rate_kg": round(real_weekly_rate, 3) if real_weekly_rate is not None else None,
+        "days_saved_or_added": days_saved_or_added,
+        "trend_label": trend_label,
+        "pace_health_status": pace_status,
+        "pace_health_note": pace_note,
+        "execution_projection_series": execution_series,
+        "projection_horizon_exceeded": real_days is not None and real_days > MAX_PROJECTION_DAYS,
+    }
+
+
 def build_weight_projection(owner, profile, weigh_ins):
     daily_weights = consolidate_daily_weights(weigh_ins)
     profile_initial = float(profile.current_weight_kg or 0) if getattr(profile, "current_weight_kg", None) is not None else None
@@ -105,6 +398,20 @@ def build_weight_projection(owner, profile, weigh_ins):
         real_start_date = None
 
     target = float(profile.goal_weight_kg) if getattr(profile, "goal_weight_kg", None) is not None else None
+    goal_direction = (
+        -1 if target is not None and start_weight is not None and target < start_weight
+        else 1 if target is not None and start_weight is not None and target > start_weight
+        else 0
+    )
+    execution_forecast = build_execution_forecast(
+        owner,
+        profile,
+        profile_initial if profile_initial is not None else (
+            daily_weights[-1][1] if daily_weights else None
+        ),
+        target,
+        goal_direction=goal_direction,
+    )
     interpolated = interpolate_daily_weights(daily_weights)
     trend_series = calculate_ema(interpolated)
     real_points = [
@@ -134,6 +441,7 @@ def build_weight_projection(owner, profile, weigh_ins):
             "ideal_series": [],
             "extrapolation_series": [],
             "horizon_exceeded": False,
+            "execution_forecast": execution_forecast,
         }
 
     is_loss = target < start_weight
@@ -161,7 +469,6 @@ def build_weight_projection(owner, profile, weigh_ins):
         ideal_rate_source = "maintain"
 
     ideal_daily = ideal_weekly / 7
-    from django.utils import timezone
     today = timezone.localdate()
 
     ideal_target_date = None
@@ -204,6 +511,7 @@ def build_weight_projection(owner, profile, weigh_ins):
             "ideal_series": ideal_series,
             "extrapolation_series": [],
             "horizon_exceeded": False,
+            "execution_forecast": execution_forecast,
         }
 
     if is_loss:
@@ -233,6 +541,7 @@ def build_weight_projection(owner, profile, weigh_ins):
             "ideal_series": ideal_series,
             "extrapolation_series": [],
             "horizon_exceeded": False,
+            "execution_forecast": execution_forecast,
         }
 
     recent = trend_series[-28:]
@@ -275,6 +584,7 @@ def build_weight_projection(owner, profile, weigh_ins):
             "ideal_series": ideal_series,
             "extrapolation_series": [],
             "horizon_exceeded": False,
+            "execution_forecast": execution_forecast,
         }
 
     if real_slope == 0:
@@ -322,13 +632,12 @@ def build_weight_projection(owner, profile, weigh_ins):
         meal__date__lte=today,
     )
     meal_days = meal_items.values("meal__date").distinct().count()
+    caloric_implied = None
     if meal_days >= 5:
-        total_kcal = sum(float(item.kcal_total) for item in meal_items)
-        avg_consumed = total_kcal / meal_days
+        avg_consumed = execution_forecast["avg_consumed_kcal"]
         reference = base_tdee if base_tdee is not None else base_goal
-        if reference is not None:
-            avg_deficit = reference - avg_consumed
-            caloric_implied = round(avg_deficit / float(WEEK_KCAL) * 7, 3)
+        if avg_consumed is not None and reference is not None:
+            caloric_implied = round((reference - avg_consumed) / 7700 * 7, 3)
 
     return {
         "status": status,
@@ -350,4 +659,5 @@ def build_weight_projection(owner, profile, weigh_ins):
         "ideal_series": ideal_series,
         "extrapolation_series": extrapolation,
         "horizon_exceeded": horizon_exceeded,
+        "execution_forecast": execution_forecast,
     }
