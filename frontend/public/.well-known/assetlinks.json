@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "pe.retofit.aqp",
+        "sha256_cert_fingerprints": ["C1:9A:94:BE:5C:44:17:01:A8:BA:60:DF:32:A5:A2:19:47:7B:5E:6C:7F:16:4F:F2:45:C4:67:5A:8D:6E:8F:8F"]
+      }
+    }]
