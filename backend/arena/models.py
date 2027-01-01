@@ -86,6 +86,16 @@ class WarriorProfile(models.Model):
     def xp_in_level(self):
         return self.xp % 1000
 
+    @property
+    def boss_victories_count(self):
+        return ArenaParticipant.objects.filter(
+            user=self.user,
+            status=ArenaParticipant.Status.JOINED,
+            is_winner=True,
+            arena__mode=BattleArena.Mode.COOP_BOSS,
+            arena__status=BattleArena.Status.COMPLETED,
+        ).count()
+
     def __str__(self):
         return f"{self.display_name} ({self.friend_code})"
 
@@ -235,6 +245,22 @@ class BattleArena(models.Model):
         COLOSSUS = "COLOSSUS", "Coloso de Rodas"
         MINOTAUR = "MINOTAUR", "Minotauro de Creta"
         SPHINX = "SPHINX", "Esfinge de Giza"
+        AMARU = "AMARU", "Amaru de los Andes"
+        CIPACTLI = "CIPACTLI", "Cipactli Primordial"
+        FENRIR = "FENRIR", "Fenrir el Devorador"
+        SUPAY = "SUPAY", "Supay / Inti de Fuego"
+        HUITZILOPOCHTLI = "HUITZILOPOCHTLI", "Huitzilopochtli"
+        ARES = "ARES", "Ares, Dios de la Guerra"
+        RA_SUPREME = "RA_SUPREME", "Ra Supremo"
+
+    class Difficulty(models.TextChoices):
+        WARRIOR = "WARRIOR", "Guerrero"
+        ELITE = "ELITE", "Élite"
+        TITAN = "TITAN", "Titán"
+
+    class BossTier(models.TextChoices):
+        BEAST = "BEAST", "Bestia"
+        GOD = "GOD", "Nivel Dios"
 
     title = models.CharField(max_length=100)
     creator = models.ForeignKey(
@@ -251,7 +277,17 @@ class BattleArena(models.Model):
     starts_at = models.DateField(null=True, blank=True)
     ends_at = models.DateField(null=True, blank=True)
     boss_archetype = models.CharField(
-        max_length=12, choices=BossArchetype.choices, null=True, blank=True
+        max_length=20, choices=BossArchetype.choices, null=True, blank=True
+    )
+    difficulty = models.CharField(
+        max_length=10,
+        choices=Difficulty.choices,
+        default=Difficulty.WARRIOR,
+    )
+    boss_tier = models.CharField(
+        max_length=8,
+        choices=BossTier.choices,
+        default=BossTier.BEAST,
     )
     boss_target_points = models.PositiveIntegerField(default=0)
     rewards_granted = models.BooleanField(default=False)
@@ -272,6 +308,26 @@ class BattleArena(models.Model):
                 name="arena_battle_duration_valid",
             )
         ]
+
+    def save(self, *args, **kwargs):
+        if self.mode == self.Mode.COOP_BOSS and self.boss_archetype:
+            god_archetypes = {
+                self.BossArchetype.SUPAY,
+                self.BossArchetype.HUITZILOPOCHTLI,
+                self.BossArchetype.ARES,
+                self.BossArchetype.RA_SUPREME,
+            }
+            tier = (
+                self.BossTier.GOD
+                if self.boss_archetype in god_archetypes
+                else self.BossTier.BEAST
+            )
+            if self.boss_tier != tier:
+                self.boss_tier = tier
+                update_fields = kwargs.get("update_fields")
+                if update_fields is not None:
+                    kwargs["update_fields"] = set(update_fields) | {"boss_tier"}
+        super().save(*args, **kwargs)
 
 
 class ArenaParticipant(models.Model):

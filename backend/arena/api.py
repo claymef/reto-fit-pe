@@ -80,7 +80,19 @@ class BattleCreateIn(Schema):
     ]
     duration_days: Literal[3, 7, 14, 30]
     friendship_ids: list[int] = Field(..., min_length=1, max_length=9)
-    boss_archetype: Literal["COLOSSUS", "MINOTAUR", "SPHINX"] | None = None
+    boss_archetype: Literal[
+        "COLOSSUS",
+        "MINOTAUR",
+        "SPHINX",
+        "AMARU",
+        "CIPACTLI",
+        "FENRIR",
+        "SUPAY",
+        "HUITZILOPOCHTLI",
+        "ARES",
+        "RA_SUPREME",
+    ] | None = None
+    difficulty: Literal["WARRIOR", "ELITE", "TITAN"] = "WARRIOR"
     boss_target_points: int | None = Field(None, ge=0, le=10_000_000)
 
 

@@ -15,7 +15,11 @@ from arena.models import (
     WarriorMedal,
     WarriorProfile,
 )
-from arena.services import sync_arena_scores
+from arena.services import (
+    GOD_UNLOCK_THRESHOLD,
+    suggested_boss_target_points,
+    sync_arena_scores,
+)
 from nutrition.models import FoodReference, Meal, MealItem
 from training.models import ExerciseSession
 
@@ -214,7 +218,9 @@ class ArenaBattleTests(TestCase):
         self.assertEqual(coop.status_code, 201, coop.content)
         boss_arena = BattleArena.objects.get(pk=coop.json()["id"])
         self.assertEqual(boss_arena.status, BattleArena.Status.ACTIVE)
-        self.assertEqual(boss_arena.boss_target_points, 420)
+        self.assertEqual(boss_arena.boss_target_points, 561)
+        self.assertEqual(boss_arena.difficulty, BattleArena.Difficulty.WARRIOR)
+        self.assertEqual(boss_arena.boss_tier, BattleArena.BossTier.BEAST)
         self.assertEqual(
             boss_arena.participants.get(user=self.friend).status,
             ArenaParticipant.Status.INVITED,
@@ -525,3 +531,152 @@ class ArenaBattleTests(TestCase):
                     arena=arena,
                 ).exists()
             )
+
+    def _record_boss_wins(self, user, count=GOD_UNLOCK_THRESHOLD):
+        today = timezone.localdate()
+        for index in range(count):
+            arena = BattleArena.objects.create(
+                title=f"Bestia derrotada {index}",
+                creator=user,
+                mode=BattleArena.Mode.COOP_BOSS,
+                metric=BattleArena.Metric.ACTIVE_KCAL,
+                status=BattleArena.Status.COMPLETED,
+                duration_days=3,
+                starts_at=today - timedelta(days=3),
+                ends_at=today - timedelta(days=1),
+                boss_archetype=BattleArena.BossArchetype.COLOSSUS,
+                boss_target_points=100,
+                rewards_granted=True,
+            )
+            ArenaParticipant.objects.create(
+                arena=arena,
+                user=user,
+                status=ArenaParticipant.Status.JOINED,
+                is_winner=True,
+                score=100,
+                joined_at=timezone.now(),
+            )
+
+    def test_new_beasts_and_difficulties_scale_targets_with_safe_caps(self):
+        cases = (
+            ("AMARU", "WARRIOR", 2916),
+            ("CIPACTLI", "ELITE", 4192),
+            ("FENRIR", "TITAN", 5141),
+        )
+        for boss, difficulty, expected_target in cases:
+            response = self._post_battle(
+                title=f"{boss} {difficulty}",
+                mode=BattleArena.Mode.COOP_BOSS,
+                boss_archetype=boss,
+                boss_target_points=0,
+                difficulty=difficulty,
+                duration_days=3,
+                metric=BattleArena.Metric.ACTIVE_KCAL,
+            )
+            self.assertEqual(response.status_code, 201, response.content)
+            arena = BattleArena.objects.get(pk=response.json()["id"])
+            self.assertEqual(arena.boss_target_points, expected_target)
+            self.assertEqual(arena.difficulty, difficulty)
+            self.assertEqual(arena.boss_tier, BattleArena.BossTier.BEAST)
+
+        precision_cap = suggested_boss_target_points(
+            BattleArena.Metric.CALORIE_PRECISION,
+            30,
+            10,
+            BattleArena.Difficulty.TITAN,
+            "CIPACTLI",
+        )
+        consistency_cap = suggested_boss_target_points(
+            BattleArena.Metric.CONSISTENCY_DAYS,
+            30,
+            10,
+            BattleArena.Difficulty.TITAN,
+            "CIPACTLI",
+        )
+        self.assertEqual(precision_cap, 30_000)
+        self.assertEqual(consistency_cap, 30_000)
+
+    def test_warrior_payload_exposes_boss_catalog_and_unlock_progress(self):
+        response = self.client.get("/api/v1/arena/warrior/me")
+
+        self.assertEqual(response.status_code, 200, response.content)
+        payload = response.json()
+        catalog = {boss["code"]: boss for boss in payload["boss_catalog"]}
+        self.assertEqual(len(catalog), 10)
+        self.assertTrue(catalog["AMARU"]["is_unlocked"])
+        self.assertFalse(catalog["SUPAY"]["is_unlocked"])
+        self.assertEqual(payload["boss_victories_count"], 0)
+        self.assertEqual(payload["gods_unlock_remaining"], GOD_UNLOCK_THRESHOLD)
+        self.assertFalse(payload["gods_unlocked"])
+
+    def test_gods_are_locked_until_three_wins_and_invited_friends_can_join(self):
+        self._authenticate(self.owner)
+        locked = self._post_battle(
+            mode=BattleArena.Mode.COOP_BOSS,
+            boss_archetype="SUPAY",
+            boss_target_points=100,
+        )
+        self.assertEqual(locked.status_code, 403)
+        self.assertIn("Derrota 3 jefes cooperativos más", locked.json()["error"]["message"])
+
+        self._record_boss_wins(self.owner)
+        warrior_response = self.client.get("/api/v1/arena/warrior/me")
+        self.assertEqual(warrior_response.status_code, 200)
+        self.assertEqual(
+            warrior_response.json()["boss_victories_count"],
+            GOD_UNLOCK_THRESHOLD,
+        )
+        unlocked = self._post_battle(
+            mode=BattleArena.Mode.COOP_BOSS,
+            boss_archetype="SUPAY",
+            boss_target_points=100,
+            difficulty=BattleArena.Difficulty.ELITE,
+        )
+        self.assertEqual(unlocked.status_code, 201, unlocked.content)
+        arena = BattleArena.objects.get(pk=unlocked.json()["id"])
+        self.assertEqual(arena.boss_tier, BattleArena.BossTier.GOD)
+
+        self._authenticate(self.friend)
+        accepted = self.client.post(f"/api/v1/arena/battles/{arena.id}/accept")
+        self.assertEqual(accepted.status_code, 200, accepted.content)
+
+    def test_god_victory_scales_xp_grants_mythic_medal_and_updates_unlock_count(self):
+        self._record_boss_wins(self.owner)
+        created = self._post_battle(
+            mode=BattleArena.Mode.COOP_BOSS,
+            metric=BattleArena.Metric.ACTIVE_KCAL,
+            difficulty=BattleArena.Difficulty.ELITE,
+            boss_archetype=BattleArena.BossArchetype.ARES,
+            boss_target_points=100,
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        arena = BattleArena.objects.get(pk=created.json()["id"])
+        self._authenticate(self.friend)
+        self.assertEqual(
+            self.client.post(f"/api/v1/arena/battles/{arena.id}/accept").status_code,
+            200,
+        )
+
+        today = timezone.localdate()
+        self._exercise(self.owner, today, 70)
+        self._exercise(self.friend, today, 50)
+        sync_arena_scores(arena)
+        arena.refresh_from_db()
+
+        self.assertEqual(arena.status, BattleArena.Status.COMPLETED)
+        for user in (self.owner, self.friend):
+            participant = ArenaParticipant.objects.get(arena=arena, user=user)
+            self.assertEqual(participant.xp_earned, 400)
+            medal = WarriorMedal.objects.get(user=user, code="GOD_SLAYER")
+            self.assertEqual(medal.tier, WarriorMedal.Tier.MYTHIC)
+        self.assertTrue(
+            WarriorMedal.objects.filter(
+                user=self.owner,
+                code="PANTHEON_CONQUEROR",
+                tier=WarriorMedal.Tier.MYTHIC,
+            ).exists()
+        )
+        self.assertEqual(
+            WarriorProfile.objects.get(user=self.owner).boss_victories_count,
+            4,
+        )

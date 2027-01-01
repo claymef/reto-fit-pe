@@ -479,4 +479,62 @@ describe('ArenaPage', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('¡Ánimo enviado!')
     expect(screen.getByText('Guerrera Uno sumó +210 kcal.')).toBeInTheDocument()
   })
+
+  it('creates a scaled Titan challenge with a newly unlocked beast from the catalog', async () => {
+    friendLists.friends = [acceptedFriendship]
+    api.get.mockImplementation((path) => {
+      if (path === '/arena/warrior/me') {
+        return Promise.resolve({
+          data: {
+            ...warrior,
+            boss_catalog: [
+              { code: 'COLOSSUS', name: 'Coloso de Rodas', tier: 'BEAST', hp_multiplier: 1, is_unlocked: true },
+              { code: 'AMARU', name: 'Amaru de los Andes', tier: 'BEAST', hp_multiplier: 1.08, is_unlocked: true },
+              { code: 'SUPAY', name: 'Supay / Inti de Fuego', tier: 'GOD', hp_multiplier: 1.5, is_unlocked: false },
+            ],
+          },
+        })
+      }
+      if (path === '/arena/friends') return Promise.resolve({ data: friendLists })
+      if (path === '/arena/push/status') return Promise.resolve({ data: { configured: false } })
+      if (path === '/arena/battles') return Promise.resolve({ data: battles })
+      if (path.startsWith('/arena/battles/')) return Promise.resolve({ data: battleDetail })
+      return Promise.resolve({ data: {} })
+    })
+    renderArena()
+    fireEvent.click(await screen.findByRole('button', { name: 'Crear Reto / Arena' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Crear Reto / Arena' })
+    fireEvent.change(within(dialog).getByLabelText('Nombre de la Arena'), {
+      target: { value: 'Reto de los Andes' },
+    })
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Jefe Cooperativo/ }))
+    const bossSelect = within(dialog).getByLabelText('Jefe mitológico')
+    expect(within(bossSelect).getByRole('option', {
+      name: 'Supay / Inti de Fuego · Bloqueado',
+    })).toBeDisabled()
+    fireEvent.change(bossSelect, { target: { value: 'AMARU' } })
+    fireEvent.change(within(dialog).getByRole('combobox', { name: /Dificultad/ }), {
+      target: { value: 'TITAN' },
+    })
+    fireEvent.click(within(dialog).getByRole('checkbox'))
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole('spinbutton', {
+        name: /Meta del jefe \(puntos\)/,
+      })).toHaveValue(11567)
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Crear Arena' }))
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/arena/battles', {
+      title: 'Reto de los Andes',
+      mode: 'COOP_BOSS',
+      metric: 'ACTIVE_KCAL',
+      duration_days: 7,
+      friendship_ids: [acceptedFriendship.id],
+      boss_archetype: 'AMARU',
+      difficulty: 'TITAN',
+      boss_target_points: 11567,
+    }))
+  })
 })

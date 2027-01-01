@@ -401,6 +401,8 @@ export function ArenaPage() {
       {activeTab === 'battles' ? (
         <ArenaBattles
           friends={friendLists.friends}
+          bossCatalog={warrior?.boss_catalog || []}
+          bossProgress={warrior}
           battleId={selectedBattleId || searchParams.get('battle') || searchParams.get('arenaId')}
           onOpenBattle={(arenaId) => setSelectedBattleId(String(arenaId))}
           onCloseBattle={() => {

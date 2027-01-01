@@ -165,8 +165,174 @@ MEDAL_CATALOG = {
         "icon": "star",
         "requirement": "Derrota a un Jefe Nivel Dios.",
     },
+    "PANTHEON_CONQUEROR": {
+        "title": "Conquistador del panteón",
+        "description": "Derrota a tres jefes cooperativos.",
+        "tier": WarriorMedal.Tier.MYTHIC,
+        "icon": "crown",
+        "requirement": "Derrota a tres jefes cooperativos.",
+    },
+    "TITAN_CHALLENGER": {
+        "title": "Desafiante Titán",
+        "description": "Completa una batalla Titán alcanzando el objetivo de esfuerzo.",
+        "tier": WarriorMedal.Tier.GOLD,
+        "icon": "shield",
+        "requirement": "Alcanza el objetivo de esfuerzo en una batalla de dificultad Titán.",
+    },
 }
 
+GOD_UNLOCK_THRESHOLD = 3
+DIFFICULTY_MULTIPLIERS = {
+    BattleArena.Difficulty.WARRIOR: Decimal("1.0"),
+    BattleArena.Difficulty.ELITE: Decimal("1.35"),
+    BattleArena.Difficulty.TITAN: Decimal("1.70"),
+}
+DIFFICULTY_XP_MULTIPLIERS = {
+    BattleArena.Difficulty.WARRIOR: Decimal("1.0"),
+    BattleArena.Difficulty.ELITE: Decimal("1.25"),
+    BattleArena.Difficulty.TITAN: Decimal("1.5"),
+}
+DIFFICULTY_XP_BONUSES = {
+    BattleArena.Difficulty.WARRIOR: 50,
+    BattleArena.Difficulty.ELITE: 75,
+    BattleArena.Difficulty.TITAN: 100,
+}
+DIFFICULTY_REFERENCE_TARGETS = {
+    BattleArena.Difficulty.WARRIOR: {
+        BattleArena.Metric.ACTIVE_KCAL: 450,
+        BattleArena.Metric.WORKOUT_MINUTES: 45,
+        BattleArena.Metric.CALORIE_PRECISION: 80,
+        BattleArena.Metric.CONSISTENCY_DAYS: 85,
+    },
+    BattleArena.Difficulty.ELITE: {
+        BattleArena.Metric.ACTIVE_KCAL: 605,
+        BattleArena.Metric.WORKOUT_MINUTES: 60,
+        BattleArena.Metric.CALORIE_PRECISION: 90,
+        BattleArena.Metric.CONSISTENCY_DAYS: 95,
+    },
+    BattleArena.Difficulty.TITAN: {
+        BattleArena.Metric.ACTIVE_KCAL: 765,
+        BattleArena.Metric.WORKOUT_MINUTES: 75,
+        BattleArena.Metric.CALORIE_PRECISION: 95,
+        BattleArena.Metric.CONSISTENCY_DAYS: 100,
+    },
+}
+BOSS_CATALOG = {
+    "COLOSSUS": {
+        "code": "COLOSSUS",
+        "name": "Coloso de Rodas",
+        "civilization": "GREECE",
+        "tier": BattleArena.BossTier.BEAST,
+        "title_epithet": "El Guardián de Bronce",
+        "lore_short": "Un coloso antiguo que protege la entrada del puerto.",
+        "hp_multiplier": Decimal("1.00"),
+        "xp_bonus": 0,
+        "unlock_requirement": "Disponible desde el día 1.",
+    },
+    "MINOTAUR": {
+        "code": "MINOTAUR",
+        "name": "Minotauro de Creta",
+        "civilization": "GREECE",
+        "tier": BattleArena.BossTier.BEAST,
+        "title_epithet": "Señor del Laberinto",
+        "lore_short": "La bestia de Creta aguarda al final de incontables pasillos.",
+        "hp_multiplier": Decimal("1.05"),
+        "xp_bonus": 0,
+        "unlock_requirement": "Disponible desde el día 1.",
+    },
+    "SPHINX": {
+        "code": "SPHINX",
+        "name": "Esfinge de Giza",
+        "civilization": "EGYPT",
+        "tier": BattleArena.BossTier.BEAST,
+        "title_epithet": "La Guardiana del Enigma",
+        "lore_short": "Su acertijo protege las arenas bajo el sol del desierto.",
+        "hp_multiplier": Decimal("1.10"),
+        "xp_bonus": 0,
+        "unlock_requirement": "Disponible desde el día 1.",
+    },
+    "AMARU": {
+        "code": "AMARU",
+        "name": "Amaru de los Andes",
+        "civilization": "INCA",
+        "tier": BattleArena.BossTier.BEAST,
+        "title_epithet": "La Serpiente Alada",
+        "lore_short": "Una criatura celeste que custodia los caminos de montaña.",
+        "hp_multiplier": Decimal("1.08"),
+        "xp_bonus": 0,
+        "unlock_requirement": "Disponible desde el día 1.",
+    },
+    "CIPACTLI": {
+        "code": "CIPACTLI",
+        "name": "Cipactli Primordial",
+        "civilization": "AZTEC",
+        "tier": BattleArena.BossTier.BEAST,
+        "title_epithet": "La Bestia del Primer Sol",
+        "lore_short": "El antiguo monstruo emerge de las aguas primordiales.",
+        "hp_multiplier": Decimal("1.15"),
+        "xp_bonus": 0,
+        "unlock_requirement": "Disponible desde el día 1.",
+    },
+    "FENRIR": {
+        "code": "FENRIR",
+        "name": "Fenrir el Devorador",
+        "civilization": "NORSE",
+        "tier": BattleArena.BossTier.BEAST,
+        "title_epithet": "El Lobo de las Runas",
+        "lore_short": "El lobo encadenado desafía a quienes buscan el Ragnarök.",
+        "hp_multiplier": Decimal("1.12"),
+        "xp_bonus": 0,
+        "unlock_requirement": "Disponible desde el día 1.",
+    },
+    "SUPAY": {
+        "code": "SUPAY",
+        "name": "Supay / Inti de Fuego",
+        "civilization": "INCA",
+        "tier": BattleArena.BossTier.GOD,
+        "title_epithet": "El Sol del Uku Pacha",
+        "lore_short": "El señor del inframundo andino se alza entre llamas solares.",
+        "hp_multiplier": Decimal("1.50"),
+        "xp_bonus": 140,
+        "unlock_requirement": "Derrota 3 jefes cooperativos.",
+    },
+    "HUITZILOPOCHTLI": {
+        "code": "HUITZILOPOCHTLI",
+        "name": "Huitzilopochtli",
+        "civilization": "AZTEC",
+        "tier": BattleArena.BossTier.GOD,
+        "title_epithet": "El Colibrí del Sur",
+        "lore_short": "El dios solar mexica convoca el fuego de una nueva era.",
+        "hp_multiplier": Decimal("1.60"),
+        "xp_bonus": 140,
+        "unlock_requirement": "Derrota 3 jefes cooperativos.",
+    },
+    "ARES": {
+        "code": "ARES",
+        "name": "Ares, Dios de la Guerra",
+        "civilization": "GREECE",
+        "tier": BattleArena.BossTier.GOD,
+        "title_epithet": "El Inquebrantable",
+        "lore_short": "El dios griego pone a prueba la voluntad de cada escuadrón.",
+        "hp_multiplier": Decimal("1.55"),
+        "xp_bonus": 140,
+        "unlock_requirement": "Derrota 3 jefes cooperativos.",
+    },
+    "RA_SUPREME": {
+        "code": "RA_SUPREME",
+        "name": "Ra Supremo",
+        "civilization": "EGYPT",
+        "tier": BattleArena.BossTier.GOD,
+        "title_epithet": "El Disco Solar Eterno",
+        "lore_short": "El soberano celeste ilumina la batalla con su poder absoluto.",
+        "hp_multiplier": Decimal("1.65"),
+        "xp_bonus": 140,
+        "unlock_requirement": "Derrota 3 jefes cooperativos.",
+    },
+}
+GOD_BOSS_CODES = {
+    code for code, details in BOSS_CATALOG.items()
+    if details["tier"] == BattleArena.BossTier.GOD
+}
 
 def _display_name_for(user):
     profile = Profile.objects.filter(user=user).only("full_name").first()
@@ -388,6 +554,46 @@ def _medal_sort_key(medal):
     return tier_order.get(medal.tier, 0), medal.earned_at
 
 
+def boss_catalog_payload(warrior):
+    victories = warrior.boss_victories_count
+    gods_unlocked = victories >= GOD_UNLOCK_THRESHOLD
+    return [
+        {
+            **details,
+            "hp_multiplier": float(details["hp_multiplier"]),
+            "is_unlocked": (
+                details["tier"] == BattleArena.BossTier.BEAST or gods_unlocked
+            ),
+        }
+        for details in BOSS_CATALOG.values()
+    ]
+
+
+def difficulty_target_payload(metric, difficulty, duration_days):
+    daily_target = DIFFICULTY_REFERENCE_TARGETS[difficulty][metric]
+    units = {
+        BattleArena.Metric.ACTIVE_KCAL: "kcal",
+        BattleArena.Metric.WORKOUT_MINUTES: "min",
+        BattleArena.Metric.CALORIE_PRECISION: "pts",
+        BattleArena.Metric.CONSISTENCY_DAYS: "pts",
+    }
+    return {
+        "daily": daily_target,
+        "total": daily_target * duration_days,
+        "unit": units[metric],
+    }
+
+
+def _meets_difficulty_effort_target(participant):
+    arena = participant.arena
+    target = difficulty_target_payload(
+        arena.metric,
+        arena.difficulty,
+        arena.duration_days,
+    )
+    return participant.score >= target["total"]
+
+
 def featured_medals(user, limit=3):
     medals = list(WarriorMedal.objects.filter(user=user))
     medals.sort(key=_medal_sort_key, reverse=True)
@@ -406,6 +612,7 @@ def evaluate_and_grant_medals(user, arena=None):
         .order_by("arena__created_at", "arena_id")
     )
     earned = {}
+    boss_wins = []
     if participations:
         earned["FIRST_BLOOD"] = participations[0].arena
 
@@ -418,7 +625,8 @@ def evaluate_and_grant_medals(user, arena=None):
                 earned.setdefault("COLISEUM_CHAMPION", completed_arena)
             elif completed_arena.mode == BattleArena.Mode.COOP_BOSS:
                 earned.setdefault("BEAST_SLAYER", completed_arena)
-                if getattr(completed_arena, "boss_level", None) == "GOD":
+                boss_wins.append(participation)
+                if completed_arena.boss_tier == BattleArena.BossTier.GOD:
                     earned.setdefault("GOD_SLAYER", completed_arena)
 
         if (
@@ -440,11 +648,24 @@ def evaluate_and_grant_medals(user, arena=None):
             and participation.score >= completed_arena.duration_days * 100
         ):
             earned.setdefault("RELENTLESS_CONSISTENCY", completed_arena)
+        if completed_arena.difficulty == BattleArena.Difficulty.TITAN and (
+            (
+                completed_arena.mode == BattleArena.Mode.COOP_BOSS
+                and participation.is_winner
+            )
+            or _meets_difficulty_effort_target(participation)
+        ):
+            earned.setdefault("TITAN_CHALLENGER", completed_arena)
 
     if warrior.wins_count >= 3:
         earned.setdefault(
             "TRIPLE_CROWN",
             arena if arena is not None and arena.status == BattleArena.Status.COMPLETED else None,
+        )
+    if len(boss_wins) >= GOD_UNLOCK_THRESHOLD:
+        earned.setdefault(
+            "PANTHEON_CONQUEROR",
+            boss_wins[GOD_UNLOCK_THRESHOLD - 1].arena,
         )
 
     created = []
@@ -490,6 +711,15 @@ def warrior_payload(warrior, *, include_streak=False, include_medals=False):
             {"code": code, **details} for code, details in MEDAL_CATALOG.items()
         ]
         payload["civilization_options"] = list(CIVILIZATION_CATALOG)
+        victories = warrior.boss_victories_count
+        payload.update(
+            {
+                "boss_victories_count": victories,
+                "gods_unlocked": victories >= GOD_UNLOCK_THRESHOLD,
+                "gods_unlock_remaining": max(0, GOD_UNLOCK_THRESHOLD - victories),
+                "boss_catalog": boss_catalog_payload(warrior),
+            }
+        )
     if include_streak:
         payload["active_streak_days"] = daily_summary(
             warrior.user, timezone.localdate()
@@ -540,13 +770,36 @@ def _battle_error(status, code, message):
     raise ArenaServiceError(status, code, message)
 
 
-def suggested_boss_target_points(metric, duration_days, participant_count):
-    """Set a cooperative target at roughly 70% of a realistic team maximum."""
+def suggested_boss_target_points(
+    metric,
+    duration_days,
+    participant_count,
+    difficulty=BattleArena.Difficulty.WARRIOR,
+    boss_archetype=None,
+):
+    """Scale team goals by party, duration, challenge, and boss health."""
+    difficulty_multiplier = DIFFICULTY_MULTIPLIERS[difficulty]
+    boss_multiplier = (
+        BOSS_CATALOG[boss_archetype]["hp_multiplier"]
+        if boss_archetype in BOSS_CATALOG
+        else Decimal("1.0")
+    )
+    team_days = participant_count * duration_days
     if metric == BattleArena.Metric.ACTIVE_KCAL:
-        return 200 * duration_days * participant_count
+        daily = min(Decimal("900"), Decimal("450") * difficulty_multiplier * boss_multiplier)
+        return ceil(daily * team_days)
     if metric == BattleArena.Metric.WORKOUT_MINUTES:
-        return 30 * duration_days * participant_count
-    return 70 * duration_days * participant_count
+        daily = min(Decimal("120"), Decimal("45") * difficulty_multiplier * boss_multiplier)
+        return ceil(daily * team_days)
+
+    daily_base = Decimal(
+        DIFFICULTY_REFERENCE_TARGETS[difficulty][metric]
+    )
+    theoretical_cap = 100 * team_days
+    return min(
+        theoretical_cap,
+        ceil(daily_base * boss_multiplier * team_days),
+    )
 
 
 def _accepted_friends_for_invites(creator, friendship_ids):
@@ -598,6 +851,7 @@ def create_battle_arena(creator, data):
     mode = data.get("mode")
     metric = data.get("metric")
     duration_days = data.get("duration_days")
+    difficulty = data.get("difficulty") or BattleArena.Difficulty.WARRIOR
     title = (data.get("title") or "").strip()
     friendship_ids = data.get("friendship_ids") or []
 
@@ -607,6 +861,12 @@ def create_battle_arena(creator, data):
         _battle_error(400, "metrica_invalida", "La métrica seleccionada no es válida.")
     if duration_days not in DURATION_CHOICES:
         _battle_error(400, "duracion_invalida", "La duración debe ser 3, 7, 14 o 30 días.")
+    if difficulty not in BattleArena.Difficulty.values:
+        _battle_error(
+            400,
+            "dificultad_invalida",
+            "La dificultad elegida no está disponible.",
+        )
     if not title:
         _battle_error(400, "titulo_invalido", "Escribe un nombre para la Arena.")
     if len(title) > 100:
@@ -629,11 +889,31 @@ def create_battle_arena(creator, data):
     friends = _accepted_friends_for_invites(creator, friendship_ids)
     boss_archetype = data.get("boss_archetype")
     boss_target_points = 0
+    boss_details = None
     if mode == BattleArena.Mode.COOP_BOSS:
-        if boss_archetype not in BattleArena.BossArchetype.values:
+        boss_details = BOSS_CATALOG.get(boss_archetype)
+        if boss_archetype not in BattleArena.BossArchetype.values or boss_details is None:
             _battle_error(400, "jefe_invalido", "Selecciona un jefe mitológico.")
+        if boss_details["tier"] == BattleArena.BossTier.GOD:
+            boss_victories = get_warrior_profile(creator).boss_victories_count
+            gods_unlock_remaining = max(0, GOD_UNLOCK_THRESHOLD - boss_victories)
+            if gods_unlock_remaining:
+                noun = "jefe" if gods_unlock_remaining == 1 else "jefes"
+                _battle_error(
+                    403,
+                    "dioses_bloqueados",
+                    (
+                        f"Derrota {gods_unlock_remaining} {noun} cooperativo"
+                        f"{'' if gods_unlock_remaining == 1 else 's'} más para desbloquear "
+                        "los Jefes Nivel Dios."
+                    ),
+                )
         boss_target_points = data.get("boss_target_points") or suggested_boss_target_points(
-            metric, duration_days, len(friends) + 1
+            metric,
+            duration_days,
+            len(friends) + 1,
+            difficulty,
+            boss_archetype,
         )
         if boss_target_points < 1:
             _battle_error(400, "meta_invalida", "La meta del jefe debe ser mayor que cero.")
@@ -665,6 +945,12 @@ def create_battle_arena(creator, data):
             else None
         ),
         boss_archetype=boss_archetype if mode == BattleArena.Mode.COOP_BOSS else None,
+        difficulty=difficulty,
+        boss_tier=(
+            boss_details["tier"]
+            if boss_details is not None
+            else BattleArena.BossTier.BEAST
+        ),
         boss_target_points=boss_target_points,
     )
     ArenaParticipant.objects.create(
@@ -1055,6 +1341,10 @@ def _sync_boss_milestones(arena, participants):
         (p.user for p in participants if p.score > 0),
         arena.creator,
     )
+    boss_name = BOSS_CATALOG.get(arena.boss_archetype, {}).get(
+        "name",
+        arena.boss_archetype,
+    )
     for milestone, threshold in (
         (50, Decimal(arena.boss_target_points) / 2),
         (100, Decimal(arena.boss_target_points)),
@@ -1072,12 +1362,17 @@ def _sync_boss_milestones(arena, participants):
             message=(
                 "¡El escuadrón debilitó al jefe al 50%!"
                 if milestone == 50
-                else "¡El escuadrón derrotó al jefe!"
+                else (
+                    f"¡El escuadrón derrotó a {boss_name}, un Dios del Panteón!"
+                    if arena.boss_tier == BattleArena.BossTier.GOD
+                    else f"¡El escuadrón derrotó a {boss_name}!"
+                )
             ),
             metadata={
                 "milestone": milestone,
                 "damage_points": float(damage),
                 "boss_target_points": arena.boss_target_points,
+                "boss_tier": arena.boss_tier,
             },
         )
 
@@ -1103,13 +1398,21 @@ def _finish_battle_arena(arena, participants, boss_defeated=False):
 
     for participant in joined:
         is_winner = participant.id in winner_ids
-        xp_earned = (
-            180
-            if arena.mode == BattleArena.Mode.COOP_BOSS and boss_defeated
-            else 150
-            if is_winner
-            else 60
-        )
+        if arena.mode == BattleArena.Mode.COOP_BOSS and boss_defeated:
+            boss_details = BOSS_CATALOG.get(arena.boss_archetype, {})
+            base_xp = 180 + boss_details.get("xp_bonus", 0)
+            xp_multiplier = DIFFICULTY_XP_MULTIPLIERS[arena.difficulty]
+            xp_earned = int(Decimal(base_xp) * xp_multiplier)
+        else:
+            xp_earned = 150 if is_winner else 60
+            if (
+                arena.mode in {
+                    BattleArena.Mode.DUEL_1V1,
+                    BattleArena.Mode.COLISEUM_GROUP,
+                }
+                and _meets_difficulty_effort_target(participant)
+            ):
+                xp_earned += DIFFICULTY_XP_BONUSES[arena.difficulty]
         warrior = get_warrior_profile(participant.user)
         warrior.xp += xp_earned
         if is_winner:
@@ -1122,8 +1425,16 @@ def _finish_battle_arena(arena, participants, boss_defeated=False):
     arena.rewards_granted = True
     arena.save(update_fields=["status", "rewards_granted", "updated_at"])
     if arena.mode == BattleArena.Mode.COOP_BOSS:
+        boss_name = BOSS_CATALOG.get(arena.boss_archetype, {}).get(
+            "name",
+            arena.boss_archetype,
+        )
         message = (
-            "¡El escuadrón derrotó al jefe y completó la Arena!"
+            (
+                f"¡El escuadrón derrotó a {boss_name}, un Dios del Panteón!"
+                if arena.boss_tier == BattleArena.BossTier.GOD
+                else f"¡El escuadrón derrotó a {boss_name} y completó la Arena!"
+            )
             if boss_defeated
             else "La Arena terminó; el jefe resistió esta vez."
         )
@@ -1141,6 +1452,8 @@ def _finish_battle_arena(arena, participants, boss_defeated=False):
         metadata={
             "winner_participant_ids": [p.id for p in winners],
             "boss_defeated": boss_defeated,
+            "boss_tier": arena.boss_tier,
+            "difficulty": arena.difficulty,
         },
     )
     for participant in joined:
@@ -1266,8 +1579,16 @@ def battle_arena_payload(arena, viewer, *, include_feed=False):
     boss = None
     if arena.mode == BattleArena.Mode.COOP_BOSS:
         target = arena.boss_target_points
+        boss_details = BOSS_CATALOG.get(arena.boss_archetype, {})
         boss = {
             "archetype": arena.boss_archetype,
+            "name": boss_details.get("name", arena.boss_archetype),
+            "civilization": boss_details.get("civilization"),
+            "tier": arena.boss_tier,
+            "title_epithet": boss_details.get("title_epithet", ""),
+            "lore_short": boss_details.get("lore_short", ""),
+            "hp_multiplier": float(boss_details.get("hp_multiplier", Decimal("1.0"))),
+            "xp_bonus": boss_details.get("xp_bonus", 0),
             "target_points": target,
             "damage_points": float(damage_points),
             "remaining_points": float(max(ZERO, Decimal(target) - damage_points)),
@@ -1277,6 +1598,7 @@ def battle_arena_payload(arena, viewer, *, include_feed=False):
                 else 100
             ),
         }
+    boss_victories = get_warrior_profile(viewer).boss_victories_count
     payload = {
         "id": arena.id,
         "title": arena.title,
@@ -1288,6 +1610,23 @@ def battle_arena_payload(arena, viewer, *, include_feed=False):
         "ends_at": arena.ends_at.isoformat() if arena.ends_at else None,
         "days_remaining": days_remaining,
         "boss": boss,
+        "boss_tier": arena.boss_tier,
+        "difficulty": arena.difficulty,
+        "difficulty_label": arena.get_difficulty_display(),
+        "difficulty_target": difficulty_target_payload(
+            arena.metric,
+            arena.difficulty,
+            arena.duration_days,
+        ),
+        "boss_progress": {
+            "boss_victories_count": boss_victories,
+            "threshold": GOD_UNLOCK_THRESHOLD,
+            "gods_unlocked": boss_victories >= GOD_UNLOCK_THRESHOLD,
+            "gods_unlock_remaining": max(
+                0,
+                GOD_UNLOCK_THRESHOLD - boss_victories,
+            ),
+        },
         "boss_target_points": arena.boss_target_points,
         "rewards_granted": arena.rewards_granted,
         "position": viewer_position,

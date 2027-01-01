@@ -4390,3 +4390,106 @@ button:disabled {
     text-align: right;
   }
 }
+
+.arena-boss-emblem {
+  display: block;
+  flex: 0 0 auto;
+  overflow: visible;
+  --arena-boss-highlight: var(--carbs);
+  --arena-boss-metal: var(--energy);
+  --arena-boss-shadow: var(--training);
+  --arena-boss-outline: var(--text-primary);
+}
+
+.arena-boss-emblem--god {
+  --arena-boss-highlight: #fff3a3;
+  --arena-boss-metal: #eab308;
+  --arena-boss-shadow: #8b5cf6;
+  --arena-boss-outline: #3b0764;
+  filter: drop-shadow(0 0 9px rgb(234 179 8 / 42%));
+}
+
+.arena-boss-emblem-ring {
+  fill: none;
+  stroke: var(--arena-boss-metal);
+  stroke-width: 1.6;
+}
+
+.arena-boss-emblem-symbol {
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 28%));
+}
+
+.arena-boss-emblem-detail {
+  fill: none;
+  stroke: var(--arena-boss-highlight);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.arena-boss-emblem-eye,
+.arena-boss-emblem-teeth {
+  fill: var(--arena-boss-highlight);
+  stroke: var(--arena-boss-outline);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.arena-boss-emblem-highlight {
+  fill: none;
+  stroke: var(--arena-boss-highlight);
+  stroke-linecap: round;
+  stroke-width: 2;
+  opacity: 0.8;
+}
+
+.arena-boss-epithet {
+  color: var(--energy) !important;
+  font-weight: 800;
+}
+
+.arena-boss-target-hint {
+  color: var(--text-secondary);
+  font-size: 9px !important;
+}
+
+.arena-difficulty-badge {
+  border-color: var(--protein-border);
+  background: var(--protein-soft);
+  color: var(--protein);
+}
+
+.arena-boss-tier-badge {
+  display: inline-flex;
+  min-height: 22px;
+  align-items: center;
+  border: 1px solid var(--carbs-border);
+  border-radius: 999px;
+  background: var(--carbs-soft);
+  padding: 3px 8px;
+  color: var(--carbs);
+  font-size: 9px;
+  font-weight: 900;
+}
+
+.arena-boss-tier-badge--god {
+  border-color: var(--energy-border);
+  background: var(--energy-soft);
+  color: var(--energy);
+}
+
+@media (max-width: 640px) {
+  .arena-boss-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .arena-boss-art {
+    width: 100%;
+    height: auto;
+    min-height: 126px;
+  }
+
+  .arena-boss-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

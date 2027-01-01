@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, ChevronDown, Clock3, Crown, RefreshCw, Shield, Swords, Trophy, Users, X } from 'lucide-react'
 import api from '../../api/client'
 import { MedalBadges } from './MedalShowcase'
+import { BossEmblem } from './BossEmblem'
 import { WarriorEmblem } from './WarriorEmblem'
 
 const modes = [
@@ -15,10 +16,10 @@ const metrics = [
   { value: 'WORKOUT_MINUTES', label: 'Minutos de Gym', description: 'Minutos totales de ejercicio registrados.' },
   { value: 'CONSISTENCY_DAYS', label: 'Constancia Diaria', description: '100 puntos por cada día con comida o entrenamiento registrado.' },
 ]
-const bosses = [
-  { value: 'COLOSSUS', label: 'Coloso de Rodas' },
-  { value: 'MINOTAUR', label: 'Minotauro de Creta' },
-  { value: 'SPHINX', label: 'Esfinge de Giza' },
+const fallbackBosses = [
+  { code: 'COLOSSUS', name: 'Coloso de Rodas', tier: 'BEAST', hp_multiplier: 1, is_unlocked: true },
+  { code: 'MINOTAUR', name: 'Minotauro de Creta', tier: 'BEAST', hp_multiplier: 1.05, is_unlocked: true },
+  { code: 'SPHINX', name: 'Esfinge de Giza', tier: 'BEAST', hp_multiplier: 1.1, is_unlocked: true },
 ]
 const presets = [
   '¡A entrenar, no te quedes atrás!',
@@ -28,7 +29,30 @@ const presets = [
 ]
 const modeNames = Object.fromEntries(modes.map(({ value, label }) => [value, label]))
 const metricNames = Object.fromEntries(metrics.map(({ value, label }) => [value, label]))
-const bossNames = Object.fromEntries(bosses.map(({ value, label }) => [value, label]))
+const bossNames = {
+  COLOSSUS: 'Coloso de Rodas',
+  MINOTAUR: 'Minotauro de Creta',
+  SPHINX: 'Esfinge de Giza',
+  AMARU: 'Amaru de los Andes',
+  CIPACTLI: 'Cipactli Primordial',
+  FENRIR: 'Fenrir el Devorador',
+  SUPAY: 'Supay / Inti de Fuego',
+  HUITZILOPOCHTLI: 'Huitzilopochtli',
+  ARES: 'Ares, Dios de la Guerra',
+  RA_SUPREME: 'Ra Supremo',
+}
+const difficultyLabels = {
+  WARRIOR: 'Guerrero',
+  ELITE: 'Élite',
+  TITAN: 'Titán',
+}
+const difficultyMultipliers = { WARRIOR: 1, ELITE: 1.35, TITAN: 1.7 }
+const dailyReferences = {
+  ACTIVE_KCAL: 450,
+  WORKOUT_MINUTES: 45,
+  CALORIE_PRECISION: { WARRIOR: 80, ELITE: 90, TITAN: 95 },
+  CONSISTENCY_DAYS: { WARRIOR: 85, ELITE: 95, TITAN: 100 },
+}
 const civilizationNames = {
   ROME: 'Roma',
   GREECE: 'Grecia',
@@ -43,10 +67,19 @@ function errorMessage(error, fallback) {
   return error.response?.data?.error?.message || fallback
 }
 
-function suggestedBossTarget(metric, duration, participantCount) {
-  if (metric === 'ACTIVE_KCAL') return 200 * duration * participantCount
-  if (metric === 'WORKOUT_MINUTES') return 30 * duration * participantCount
-  return 70 * duration * participantCount
+function suggestedBossTarget(metric, duration, participantCount, difficulty, boss) {
+  const teamDays = duration * participantCount
+  const bossMultiplier = Number(boss?.hp_multiplier) || 1
+  if (metric === 'ACTIVE_KCAL' || metric === 'WORKOUT_MINUTES') {
+    const dailyCap = metric === 'ACTIVE_KCAL' ? 900 : 120
+    const dailyTarget = Math.min(
+      dailyCap,
+      dailyReferences[metric] * difficultyMultipliers[difficulty] * bossMultiplier,
+    )
+    return Math.ceil(dailyTarget * teamDays)
+  }
+  const dailyTarget = dailyReferences[metric][difficulty]
+  return Math.min(100 * teamDays, Math.ceil(dailyTarget * bossMultiplier * teamDays))
 }
 
 function scoreUnit(metric) {
@@ -55,21 +88,39 @@ function scoreUnit(metric) {
   return 'pts'
 }
 
-function BattleCreateDialog({ friends, onClose, onCreated, onGoFriends }) {
+function BattleCreateDialog({
+  friends,
+  bossCatalog,
+  bossProgress,
+  onClose,
+  onCreated,
+  onGoFriends,
+}) {
   const [title, setTitle] = useState('')
   const [mode, setMode] = useState('DUEL_1V1')
   const [metric, setMetric] = useState('ACTIVE_KCAL')
   const [duration, setDuration] = useState(7)
   const [selectedFriendships, setSelectedFriendships] = useState([])
+  const bosses = bossCatalog?.length ? bossCatalog : fallbackBosses
   const [boss, setBoss] = useState('COLOSSUS')
-  const [bossTarget, setBossTarget] = useState(() => (
-    suggestedBossTarget('ACTIVE_KCAL', 7, 1)
-  ))
+  const [difficulty, setDifficulty] = useState('WARRIOR')
+  const [bossTargetOverride, setBossTargetOverride] = useState(null)
   const [error, setError] = useState('')
   const [isSaving, setIsSaving] = useState(false)
   const invitedCount = selectedFriendships.length
   const maxFriends = mode === 'DUEL_1V1' ? 1 : 9
-  const suggested = suggestedBossTarget(metric, duration, invitedCount + 1)
+  const selectedBoss = bosses.find((item) => item.code === boss) || fallbackBosses[0]
+  const suggested = suggestedBossTarget(
+    metric,
+    duration,
+    invitedCount + 1,
+    difficulty,
+    selectedBoss,
+  )
+  const targetKey = `${metric}-${duration}-${invitedCount}-${difficulty}-${boss}`
+  const bossTarget = bossTargetOverride?.key === targetKey
+    ? bossTargetOverride.value
+    : suggested
 
   function toggleFriendship(id) {
     const next = selectedFriendships.includes(id)
@@ -78,7 +129,6 @@ function BattleCreateDialog({ friends, onClose, onCreated, onGoFriends }) {
         ? [...selectedFriendships, id]
         : selectedFriendships
     setSelectedFriendships(next)
-    setBossTarget(suggestedBossTarget(metric, duration, next.length + 1))
   }
 
   async function createBattle(event) {
@@ -101,7 +151,11 @@ function BattleCreateDialog({ friends, onClose, onCreated, onGoFriends }) {
         duration_days: duration,
         friendship_ids: selectedFriendships,
         ...(mode === 'COOP_BOSS'
-          ? { boss_archetype: boss, boss_target_points: Number(bossTarget) }
+          ? {
+            boss_archetype: boss,
+            difficulty,
+            boss_target_points: Number(bossTarget),
+          }
           : {}),
       })
       onCreated(data.id)
@@ -173,9 +227,7 @@ function BattleCreateDialog({ friends, onClose, onCreated, onGoFriends }) {
             <select
               value={metric}
               onChange={(event) => {
-                const nextMetric = event.target.value
-                setMetric(nextMetric)
-                setBossTarget(suggestedBossTarget(nextMetric, duration, invitedCount + 1))
+                setMetric(event.target.value)
               }}
             >
               {metrics.map((option) => (
@@ -192,9 +244,7 @@ function BattleCreateDialog({ friends, onClose, onCreated, onGoFriends }) {
             <select
               value={duration}
               onChange={(event) => {
-                const nextDuration = Number(event.target.value)
-                setDuration(nextDuration)
-                setBossTarget(suggestedBossTarget(metric, nextDuration, invitedCount + 1))
+                setDuration(Number(event.target.value))
               }}
             >
               {[3, 7, 14, 30].map((days) => (
@@ -208,10 +258,37 @@ function BattleCreateDialog({ friends, onClose, onCreated, onGoFriends }) {
               <label>
                 Jefe mitológico
                 <select value={boss} onChange={(event) => setBoss(event.target.value)}>
-                  {bosses.map(({ value, label }) => (
+                  {bosses.map((item) => (
+                    <option
+                      value={item.code}
+                      key={item.code}
+                      disabled={!item.is_unlocked}
+                    >
+                      {item.name}{item.is_unlocked ? '' : ' · Bloqueado'}
+                    </option>
+                  ))}
+                </select>
+                {bossProgress?.boss_victories_count != null && (
+                  <small className="arena-field-hint">
+                    {bossProgress.gods_unlocked
+                      ? 'Jefes Nivel Dios desbloqueados.'
+                      : `Desbloqueo Nivel Dios: ${bossProgress.boss_victories_count} victorias · ${bossProgress.gods_unlock_remaining} restantes.`}
+                  </small>
+                )}
+              </label>
+              <label>
+                Dificultad
+                <select
+                  value={difficulty}
+                  onChange={(event) => setDifficulty(event.target.value)}
+                >
+                  {Object.entries(difficultyLabels).map(([value, label]) => (
                     <option value={value} key={value}>{label}</option>
                   ))}
                 </select>
+                <small className="arena-field-hint">
+                  La dificultad escala la meta y la experiencia ganada.
+                </small>
               </label>
               <label>
                 Meta del jefe (puntos)
@@ -220,11 +297,14 @@ function BattleCreateDialog({ friends, onClose, onCreated, onGoFriends }) {
                   min="1"
                   max="10000000"
                   value={bossTarget}
-                  onChange={(event) => setBossTarget(event.target.value)}
+                  onChange={(event) => setBossTargetOverride({
+                    key: targetKey,
+                    value: event.target.value,
+                  })}
                   required
                 />
                 <small className="arena-field-hint">
-                  Sugerida para este equipo: {numberFormat.format(suggested)} puntos.
+                  Sugerida para {invitedCount + 1} guerreros: {numberFormat.format(suggested)} puntos. Puedes ajustarla.
                 </small>
               </label>
             </div>
@@ -315,6 +395,14 @@ function ArenaCard({ arena, invitation, onOpen, onInviteAction, onCancel }) {
               {statusLabel}
             </span>
             <span className="arena-mode-badge arena-mode-badge--metric">{metricNames[arena.metric]}</span>
+            {arena.mode === 'COOP_BOSS' && arena.difficulty && (
+              <span className="arena-mode-badge arena-difficulty-badge">
+                {difficultyLabels[arena.difficulty] || arena.difficulty}
+              </span>
+            )}
+            {arena.boss_tier === 'GOD' && (
+              <span className="arena-boss-tier-badge arena-boss-tier-badge--god">Nivel Dios</span>
+            )}
           </div>
           <h3>{arena.title}</h3>
           <p className="arena-battle-card-meta">
@@ -343,7 +431,7 @@ function ArenaCard({ arena, invitation, onOpen, onInviteAction, onCancel }) {
           )}
           {boss && (
             <div className="arena-boss-mini">
-              <span>{bossNames[boss.archetype]} · {numberFormat.format(boss.damage_points)} / {numberFormat.format(boss.target_points)} pts</span>
+              <span>{boss.name || bossNames[boss.archetype]} · {numberFormat.format(boss.damage_points)} / {numberFormat.format(boss.target_points)} pts</span>
               <span className="arena-boss-health-track">
                 <span style={{ width: `${boss.health_percent}%` }} />
               </span>
@@ -388,21 +476,6 @@ function ArenaCard({ arena, invitation, onOpen, onInviteAction, onCancel }) {
         )}
       </div>
     </article>
-  )
-}
-
-function BossIllustration({ archetype }) {
-  const face = {
-    COLOSSUS: 'M50 17 75 29v23c0 20-11 34-25 43C36 86 25 72 25 52V29l25-12Z',
-    MINOTAUR: 'M34 30 22 17l-3 27 16 6m31-20 12-13 3 27-16 6M50 23 73 35v23L50 81 27 58V35l23-12Z',
-    SPHINX: 'M50 18 74 31v21c0 19-9 31-24 43-15-12-24-24-24-43V31l24-13Z',
-  }[archetype] || 'M50 17 75 29v23c0 20-11 34-25 43C36 86 25 72 25 52V29l25-12Z'
-  return (
-    <svg className="arena-boss-illustration" viewBox="0 0 100 100" role="img" aria-label={bossNames[archetype]}>
-      <path d={face} fill="var(--surface-soft)" stroke="var(--carbs)" strokeWidth="3" strokeLinejoin="round" />
-      <path d="M37 48h7m12 0h7M42 67c5 4 11 4 16 0" fill="none" stroke="var(--protein)" strokeWidth="4" strokeLinecap="round" />
-      <path d="M50 34v8" stroke="var(--energy)" strokeWidth="3" strokeLinecap="round" />
-    </svg>
   )
 }
 
@@ -521,6 +594,14 @@ function BattleDetail({ arenaId, onBack }) {
           <div className="arena-battle-card-badges arena-detail-badges">
             <span className="arena-mode-badge">{modeNames[arena.mode]}</span>
             <span className="arena-mode-badge arena-mode-badge--metric">{metricNames[arena.metric]}</span>
+            {arena.difficulty && (
+              <span className="arena-mode-badge arena-difficulty-badge">
+                {difficultyLabels[arena.difficulty] || arena.difficulty}
+              </span>
+            )}
+            {arena.boss_tier === 'GOD' && (
+              <span className="arena-boss-tier-badge arena-boss-tier-badge--god">Nivel Dios</span>
+            )}
           </div>
           <h2>{arena.title}</h2>
           <p className={`arena-status-badge arena-detail-status arena-status-badge--${arena.status.toLowerCase()}`}>
@@ -640,12 +721,26 @@ function BattleDetail({ arenaId, onBack }) {
       {arena.mode === 'COOP_BOSS' && (
         <section className="arena-boss-card" aria-labelledby="arena-boss-heading">
           <div className="arena-boss-art">
-            <BossIllustration archetype={arena.boss.archetype} />
+            <BossEmblem
+              archetype={arena.boss.archetype}
+              name={arena.boss.name || bossNames[arena.boss.archetype]}
+              tier={arena.boss.tier || arena.boss_tier}
+              size={104}
+            />
           </div>
           <div className="arena-boss-details">
-            <p className="arena-kicker">Jefe cooperativo</p>
-            <h3 id="arena-boss-heading">{bossNames[arena.boss.archetype]}</h3>
+            <p className="arena-kicker">
+              Jefe cooperativo · {arena.boss.tier === 'GOD' ? 'Nivel Dios' : 'Bestia'}
+            </p>
+            <h3 id="arena-boss-heading">{arena.boss.name || bossNames[arena.boss.archetype]}</h3>
+            {arena.boss.title_epithet && <p className="arena-boss-epithet">{arena.boss.title_epithet}</p>}
+            {arena.boss.lore_short && <p>{arena.boss.lore_short}</p>}
             <p>{numberFormat.format(arena.boss.remaining_points)} de {numberFormat.format(arena.boss.target_points)} puntos de vida restantes</p>
+            {arena.difficulty_target && (
+              <p className="arena-boss-target-hint">
+                Meta diaria sugerida: {numberFormat.format(arena.difficulty_target.daily)} {arena.difficulty_target.unit} por guerrero · {difficultyLabels[arena.difficulty]}
+              </p>
+            )}
             <div
               className="arena-boss-health-track arena-boss-health-track--large"
               role="progressbar"
@@ -751,7 +846,15 @@ function BattleDetail({ arenaId, onBack }) {
   )
 }
 
-export function ArenaBattles({ friends, battleId, onOpenBattle, onCloseBattle, onGoFriends }) {
+export function ArenaBattles({
+  friends,
+  bossCatalog,
+  bossProgress,
+  battleId,
+  onOpenBattle,
+  onCloseBattle,
+  onGoFriends,
+}) {
   const [battles, setBattles] = useState({ invitations: [], active: [], completed: [] })
   const [isLoading, setIsLoading] = useState(true)
   const [isCreating, setIsCreating] = useState(false)
@@ -900,6 +1003,8 @@ export function ArenaBattles({ friends, battleId, onOpenBattle, onCloseBattle, o
       {isCreating && (
         <BattleCreateDialog
           friends={friends}
+          bossCatalog={bossCatalog}
+          bossProgress={bossProgress}
           onClose={() => setIsCreating(false)}
           onCreated={createdBattle}
           onGoFriends={() => {
