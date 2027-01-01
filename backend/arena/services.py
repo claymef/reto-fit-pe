@@ -1,11 +1,25 @@
+from datetime import timedelta
+from decimal import Decimal
+from math import ceil
+
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 from accounts.models import Profile
 from dashboard.services import daily_summary
+from nutrition.models import MealItem
+from training.models import ExerciseSession
 
-from arena.models import Friendship, InAppNotification, WarriorProfile, generate_friend_code
+from arena.models import (
+    ArenaEvent,
+    ArenaParticipant,
+    BattleArena,
+    Friendship,
+    InAppNotification,
+    WarriorProfile,
+    generate_friend_code,
+)
 
 
 class ArenaServiceError(Exception):
@@ -258,3 +272,787 @@ def notification_payload(notification):
         "created_at": notification.created_at.isoformat(),
         "actor_display_name": actor_name,
     }
+
+
+DURATION_CHOICES = {3, 7, 14, 30}
+NUDGE_COOLDOWN = timedelta(minutes=15)
+HEALTHY_CALORIE_FLOOR = Decimal("1200")
+ZERO = Decimal("0")
+
+
+def _battle_error(status, code, message):
+    raise ArenaServiceError(status, code, message)
+
+
+def suggested_boss_target_points(metric, duration_days, participant_count):
+    """Set a cooperative target at roughly 70% of a realistic team maximum."""
+    if metric == BattleArena.Metric.ACTIVE_KCAL:
+        return 200 * duration_days * participant_count
+    if metric == BattleArena.Metric.WORKOUT_MINUTES:
+        return 30 * duration_days * participant_count
+    return 70 * duration_days * participant_count
+
+
+def _accepted_friends_for_invites(creator, friendship_ids):
+    if not friendship_ids or len(set(friendship_ids)) != len(friendship_ids):
+        _battle_error(
+            400,
+            "invitaciones_invalidas",
+            "Selecciona amigos distintos para invitar.",
+        )
+    friendships = list(
+        Friendship.objects.filter(
+            id__in=friendship_ids,
+            status=Friendship.Status.ACCEPTED,
+        )
+        .filter(Q(requester=creator) | Q(addressee=creator))
+        .select_for_update()
+    )
+    if len(friendships) != len(friendship_ids):
+        _battle_error(
+            400,
+            "amigo_no_aceptado",
+            "Solo puedes invitar a amigos que ya aceptaron tu solicitud.",
+        )
+    friends = []
+    for friendship in friendships:
+        friend = (
+            friendship.addressee
+            if friendship.requester_id == creator.id
+            else friendship.requester
+        )
+        if not friend.is_active:
+            _battle_error(
+                400,
+                "amigo_no_disponible",
+                "Uno de los amigos seleccionados no está disponible.",
+            )
+        friends.append(friend)
+    if len({friend.id for friend in friends}) != len(friends):
+        _battle_error(
+            400,
+            "invitaciones_duplicadas",
+            "No puedes invitar dos veces al mismo amigo.",
+        )
+    return friends
+
+
+@transaction.atomic
+def create_battle_arena(creator, data):
+    mode = data.get("mode")
+    metric = data.get("metric")
+    duration_days = data.get("duration_days")
+    title = (data.get("title") or "").strip()
+    friendship_ids = data.get("friendship_ids") or []
+
+    if mode not in BattleArena.Mode.values:
+        _battle_error(400, "modo_invalido", "El modo de Arena no es válido.")
+    if metric not in BattleArena.Metric.values:
+        _battle_error(400, "metrica_invalida", "La métrica seleccionada no es válida.")
+    if duration_days not in DURATION_CHOICES:
+        _battle_error(400, "duracion_invalida", "La duración debe ser 3, 7, 14 o 30 días.")
+    if not title:
+        _battle_error(400, "titulo_invalido", "Escribe un nombre para la Arena.")
+    if len(title) > 100:
+        _battle_error(400, "titulo_invalido", "El nombre admite hasta 100 caracteres.")
+    if mode == BattleArena.Mode.DUEL_1V1 and len(friendship_ids) != 1:
+        _battle_error(
+            400,
+            "invitaciones_invalidas",
+            "Un duelo necesita exactamente un amigo.",
+        )
+    if mode in {BattleArena.Mode.COLISEUM_GROUP, BattleArena.Mode.COOP_BOSS} and not (
+        1 <= len(friendship_ids) <= 9
+    ):
+        _battle_error(
+            400,
+            "invitaciones_invalidas",
+            "Invita entre 1 y 9 amigos para esta Arena.",
+        )
+
+    friends = _accepted_friends_for_invites(creator, friendship_ids)
+    boss_archetype = data.get("boss_archetype")
+    boss_target_points = 0
+    if mode == BattleArena.Mode.COOP_BOSS:
+        if boss_archetype not in BattleArena.BossArchetype.values:
+            _battle_error(400, "jefe_invalido", "Selecciona un jefe mitológico.")
+        boss_target_points = data.get("boss_target_points") or suggested_boss_target_points(
+            metric, duration_days, len(friends) + 1
+        )
+        if boss_target_points < 1:
+            _battle_error(400, "meta_invalida", "La meta del jefe debe ser mayor que cero.")
+    elif boss_archetype or data.get("boss_target_points"):
+        _battle_error(
+            400,
+            "jefe_no_aplicable",
+            "El jefe y su meta solo se configuran en modo cooperativo.",
+        )
+
+    starts_immediately = mode != BattleArena.Mode.DUEL_1V1
+    now = timezone.now()
+    today = timezone.localdate(now)
+    arena = BattleArena.objects.create(
+        title=title,
+        creator=creator,
+        mode=mode,
+        metric=metric,
+        status=(
+            BattleArena.Status.ACTIVE
+            if starts_immediately
+            else BattleArena.Status.PENDING
+        ),
+        duration_days=duration_days,
+        starts_at=today if starts_immediately else None,
+        ends_at=(
+            today + timedelta(days=duration_days - 1)
+            if starts_immediately
+            else None
+        ),
+        boss_archetype=boss_archetype if mode == BattleArena.Mode.COOP_BOSS else None,
+        boss_target_points=boss_target_points,
+    )
+    ArenaParticipant.objects.create(
+        arena=arena,
+        user=creator,
+        status=ArenaParticipant.Status.JOINED,
+        joined_at=now,
+    )
+    creator_name = get_warrior_profile(creator).display_name
+    ArenaEvent.objects.create(
+        arena=arena,
+        actor=creator,
+        kind=ArenaEvent.Kind.ARENA_CREATED,
+        message=f"{creator_name} creó «{title}».",
+        metadata={"mode": mode, "metric": metric},
+    )
+    if starts_immediately:
+        ArenaEvent.objects.create(
+            arena=arena,
+            actor=creator,
+            kind=ArenaEvent.Kind.ARENA_STARTED,
+            message=f"«{title}» está en vivo.",
+            metadata={"starts_at": today.isoformat()},
+        )
+
+    for friend in friends:
+        ArenaParticipant.objects.create(
+            arena=arena,
+            user=friend,
+            status=ArenaParticipant.Status.INVITED,
+        )
+        _create_notification(
+            recipient=friend,
+            actor=creator,
+            kind=InAppNotification.Kind.CHALLENGE_INVITE,
+            title="Nueva invitación a una Arena",
+            body=f"{creator_name} te invitó a «{title}».",
+            payload={"arena_id": arena.id},
+        )
+    return arena
+
+
+@transaction.atomic
+def accept_battle_invitation(user, arena_id):
+    arena = BattleArena.objects.select_for_update().filter(pk=arena_id).first()
+    participant = (
+        ArenaParticipant.objects.select_for_update()
+        .filter(arena_id=arena_id, user=user)
+        .first()
+    )
+    if arena is None or participant is None:
+        _battle_error(404, "arena_no_encontrada", "No encontramos esa invitación.")
+    if participant.status != ArenaParticipant.Status.INVITED:
+        _battle_error(409, "invitacion_no_pendiente", "La invitación ya fue respondida.")
+    if arena.status not in {BattleArena.Status.PENDING, BattleArena.Status.ACTIVE}:
+        _battle_error(409, "arena_no_disponible", "Esta Arena ya no acepta participantes.")
+
+    now = timezone.now()
+    if (
+        arena.status == BattleArena.Status.ACTIVE
+        and arena.ends_at is not None
+        and timezone.localdate(now) > arena.ends_at
+    ):
+        _battle_error(409, "arena_finalizada", "Esta Arena ya terminó y no acepta participantes.")
+    participant.status = ArenaParticipant.Status.JOINED
+    participant.joined_at = now
+    participant.save(update_fields=["status", "joined_at"])
+
+    if arena.mode == BattleArena.Mode.DUEL_1V1:
+        if arena.status != BattleArena.Status.PENDING:
+            _battle_error(409, "arena_no_disponible", "Este duelo ya no está pendiente.")
+        today = timezone.localdate(now)
+        creator_participant = (
+            ArenaParticipant.objects.select_for_update()
+            .filter(arena=arena, user=arena.creator)
+            .first()
+        )
+        if creator_participant is None:
+            raise RuntimeError("El creador de la Arena no tiene participación.")
+        creator_participant.joined_at = now
+        creator_participant.save(update_fields=["joined_at"])
+        arena.status = BattleArena.Status.ACTIVE
+        arena.starts_at = today
+        arena.ends_at = today + timedelta(days=arena.duration_days - 1)
+        arena.save(update_fields=["status", "starts_at", "ends_at", "updated_at"])
+        actor_name = get_warrior_profile(user).display_name
+        ArenaEvent.objects.create(
+            arena=arena,
+            actor=user,
+            kind=ArenaEvent.Kind.ARENA_STARTED,
+            message=f"{actor_name} aceptó el duelo. «{arena.title}» está en vivo.",
+            metadata={"starts_at": today.isoformat()},
+        )
+        for joined in ArenaParticipant.objects.filter(
+            arena=arena,
+            status=ArenaParticipant.Status.JOINED,
+        ).select_related("user"):
+            _create_notification(
+                recipient=joined.user,
+                actor=user,
+                kind=InAppNotification.Kind.ARENA_STARTED,
+                title="¡La Arena está en vivo!",
+                body=f"El duelo «{arena.title}» ya comenzó.",
+                payload={"arena_id": arena.id},
+            )
+    else:
+        actor_name = get_warrior_profile(user).display_name
+        ArenaEvent.objects.create(
+            arena=arena,
+            actor=user,
+            kind=ArenaEvent.Kind.PLAYER_JOINED,
+            message=f"{actor_name} se unió a la Arena.",
+            metadata={"participant_id": participant.id},
+        )
+    return arena
+
+
+@transaction.atomic
+def decline_battle_invitation(user, arena_id):
+    participant = (
+        ArenaParticipant.objects.select_for_update()
+        .filter(
+            arena_id=arena_id,
+            user=user,
+            status=ArenaParticipant.Status.INVITED,
+            arena__status__in=[BattleArena.Status.PENDING, BattleArena.Status.ACTIVE],
+        )
+        .first()
+    )
+    if participant is None:
+        _battle_error(404, "invitacion_no_encontrada", "No encontramos esa invitación pendiente.")
+    participant.status = ArenaParticipant.Status.DECLINED
+    participant.save(update_fields=["status"])
+    return participant.arena
+
+
+@transaction.atomic
+def cancel_battle_arena(user, arena_id):
+    arena = BattleArena.objects.select_for_update().filter(pk=arena_id).first()
+    if arena is None:
+        _battle_error(404, "arena_no_encontrada", "No encontramos esa Arena.")
+    if arena.creator_id != user.id:
+        _battle_error(404, "arena_no_encontrada", "No encontramos esa Arena.")
+    if arena.status == BattleArena.Status.PENDING:
+        pass
+    elif arena.status == BattleArena.Status.ACTIVE:
+        another_joined = ArenaParticipant.objects.filter(
+            arena=arena,
+            status=ArenaParticipant.Status.JOINED,
+        ).exclude(user=user).exists()
+        if another_joined:
+            _battle_error(
+                409,
+                "arena_ya_iniciada",
+                "No puedes cancelar después de que otro guerrero se haya unido.",
+            )
+    else:
+        _battle_error(409, "arena_no_cancelable", "Esta Arena ya no se puede cancelar.")
+    arena.status = BattleArena.Status.CANCELLED
+    arena.save(update_fields=["status", "updated_at"])
+    return arena
+
+
+@transaction.atomic
+def send_arena_nudge(user, arena_id, message, target_participant_id=None):
+    arena = BattleArena.objects.select_for_update().filter(pk=arena_id).first()
+    if arena is None or arena.status != BattleArena.Status.ACTIVE:
+        _battle_error(404, "arena_no_encontrada", "No encontramos una Arena activa.")
+    if arena.ends_at is not None and timezone.localdate() > arena.ends_at:
+        _battle_error(409, "arena_finalizada", "Esta Arena ya terminó.")
+    sender = (
+        ArenaParticipant.objects.select_for_update()
+        .filter(
+            arena=arena,
+            user=user,
+            status=ArenaParticipant.Status.JOINED,
+        )
+        .first()
+    )
+    if sender is None:
+        _battle_error(404, "arena_no_encontrada", "No encontramos una Arena activa.")
+    message = (message or "").strip()
+    if not message or len(message) > 120:
+        _battle_error(
+            400,
+            "mensaje_invalido",
+            "El mensaje debe tener entre 1 y 120 caracteres.",
+        )
+    now = timezone.now()
+    if sender.last_nudged_at is not None:
+        seconds_left = NUDGE_COOLDOWN.total_seconds() - (
+            now - sender.last_nudged_at
+        ).total_seconds()
+        if seconds_left > 0:
+            minutes_left = max(1, ceil(seconds_left / 60))
+            _battle_error(
+                429,
+                "nudge_enfriamiento",
+                f"Podrás enviar otro ánimo en {minutes_left} min.",
+            )
+
+    recipients = ArenaParticipant.objects.filter(
+        arena=arena,
+        status=ArenaParticipant.Status.JOINED,
+    ).exclude(user=user)
+    if target_participant_id is not None:
+        recipient = recipients.filter(pk=target_participant_id).first()
+        if recipient is None:
+            _battle_error(
+                400,
+                "destinatario_invalido",
+                "El destinatario debe ser otro participante unido a esta Arena.",
+            )
+        recipients = recipients.filter(pk=recipient.pk)
+    recipients = list(recipients.select_related("user"))
+    if not recipients:
+        _battle_error(409, "sin_destinatarios", "Aún no hay otro guerrero unido a esta Arena.")
+
+    sender.last_nudged_at = now
+    sender.save(update_fields=["last_nudged_at"])
+    sender_name = get_warrior_profile(user).display_name
+    event = ArenaEvent.objects.create(
+        arena=arena,
+        actor=user,
+        kind=ArenaEvent.Kind.NUDGE,
+        message=f"{sender_name}: {message}",
+        metadata={
+            "target_participant_id": target_participant_id,
+            "recipient_participant_ids": [recipient.id for recipient in recipients],
+        },
+    )
+    for recipient in recipients:
+        _create_notification(
+            recipient=recipient.user,
+            actor=user,
+            kind=InAppNotification.Kind.ARENA_NUDGE,
+            title=f"Ánimo en «{arena.title}»",
+            body=f"{sender_name}: {message}",
+            payload={"arena_id": arena.id},
+        )
+    return event
+
+
+def _participant_score(arena, participant, end_date):
+    start_date = arena.starts_at
+    if participant.joined_at is not None:
+        start_date = max(start_date, timezone.localdate(participant.joined_at))
+    if start_date > end_date:
+        return ZERO, 0
+    date_range = (start_date, end_date)
+    workouts = ExerciseSession.objects.filter(
+        owner_id=participant.user_id,
+        date__range=date_range,
+    )
+    meals = MealItem.objects.filter(
+        meal__owner_id=participant.user_id,
+        meal__date__range=date_range,
+    )
+    if participant.joined_at is not None:
+        workouts = workouts.filter(created_at__gte=participant.joined_at)
+        meals = meals.filter(
+            Q(meal__eaten_at__gte=participant.joined_at)
+            | (
+                Q(meal__eaten_at__isnull=True)
+                & Q(meal__created_at__gte=participant.joined_at)
+            )
+        )
+    workout_count = workouts.count()
+    meal_count = meals.values("meal_id").distinct().count()
+    sessions_count = workout_count + meal_count
+
+    if arena.metric == BattleArena.Metric.ACTIVE_KCAL:
+        score = workouts.filter(estimated_kcal__isnull=False).aggregate(
+            total=Sum("estimated_kcal")
+        )["total"] or ZERO
+    elif arena.metric == BattleArena.Metric.WORKOUT_MINUTES:
+        score = workouts.filter(duration_minutes__isnull=False).aggregate(
+            total=Sum("duration_minutes")
+        )["total"] or ZERO
+    elif arena.metric == BattleArena.Metric.CALORIE_PRECISION:
+        profile = Profile.objects.filter(user_id=participant.user_id).only(
+            "daily_calorie_goal_kcal"
+        ).first()
+        goal = profile.daily_calorie_goal_kcal if profile else None
+        score = ZERO
+        if goal is not None and goal > 0:
+            daily_totals = meals.values("meal__date").annotate(total=Sum("kcal_total"))
+            for entry in daily_totals:
+                consumed = entry["total"] or ZERO
+                if consumed < HEALTHY_CALORIE_FLOOR:
+                    continue
+                variance = abs(consumed - goal) / goal
+                if variance <= Decimal("0.10"):
+                    score += Decimal("100")
+                elif variance <= Decimal("0.15"):
+                    score += Decimal("50")
+    else:
+        meal_days = set(meals.values_list("meal__date", flat=True).distinct())
+        workout_days = set(workouts.values_list("date", flat=True).distinct())
+        score = Decimal(100 * len(meal_days | workout_days))
+    return Decimal(str(score)), sessions_count
+
+
+def _score_description(metric, delta):
+    if metric == BattleArena.Metric.ACTIVE_KCAL:
+        unit = "kcal"
+    elif metric == BattleArena.Metric.WORKOUT_MINUTES:
+        unit = "min"
+    else:
+        unit = "pts"
+    return f"+{delta.normalize():g} {unit}"
+
+
+def _create_progress_event(arena, participant, delta):
+    description = _score_description(arena.metric, delta)
+    name = get_warrior_profile(participant.user).display_name
+    ArenaEvent.objects.create(
+        arena=arena,
+        actor=participant.user,
+        kind=ArenaEvent.Kind.PROGRESS_UPDATE,
+        message=f"{name} sumó {description}.",
+        points_delta=int(round(delta)),
+        metadata={
+            "metric": arena.metric,
+            "score_delta": float(delta),
+            "score": participant.score,
+        },
+    )
+
+
+def _sync_overtake(arena, previous_scores, participants):
+    if arena.mode == BattleArena.Mode.COOP_BOSS:
+        return
+    previous_leaders = sorted(
+        (p for p in participants if previous_scores[p.id] > 0),
+        key=lambda p: (-previous_scores[p.id], p.id),
+    )
+    current_leaders = sorted(
+        (p for p in participants if p.score > 0),
+        key=lambda p: (-p.score, p.id),
+    )
+    if not previous_leaders or not current_leaders:
+        return
+    displaced = previous_leaders[0]
+    leader = current_leaders[0]
+    if (
+        leader.user_id == displaced.user_id
+        or leader.score <= previous_scores[displaced.id]
+    ):
+        return
+    metadata = {
+        "leader_participant_id": leader.id,
+        "displaced_participant_id": displaced.id,
+        "leader_score": leader.score,
+        "displaced_score": float(previous_scores[displaced.id]),
+    }
+    if ArenaEvent.objects.filter(
+        arena=arena,
+        kind=ArenaEvent.Kind.OVERTAKE,
+        metadata=metadata,
+    ).exists():
+        return
+    leader_name = get_warrior_profile(leader.user).display_name
+    ArenaEvent.objects.create(
+        arena=arena,
+        actor=leader.user,
+        kind=ArenaEvent.Kind.OVERTAKE,
+        message=f"{leader_name} tomó el primer puesto.",
+        points_delta=0,
+        metadata=metadata,
+    )
+    _create_notification(
+        recipient=displaced.user,
+        actor=leader.user,
+        kind=InAppNotification.Kind.ARENA_OVERTAKE,
+        title="Te adelantaron en la Arena",
+        body=f"{leader_name} tomó el primer puesto en «{arena.title}».",
+        payload={"arena_id": arena.id},
+    )
+
+
+def _sync_boss_milestones(arena, participants):
+    if arena.mode != BattleArena.Mode.COOP_BOSS or arena.boss_target_points <= 0:
+        return
+    damage = sum((Decimal(str(p.score)) for p in participants), ZERO)
+    actor = next(
+        (p.user for p in participants if p.score > 0),
+        arena.creator,
+    )
+    for milestone, threshold in (
+        (50, Decimal(arena.boss_target_points) / 2),
+        (100, Decimal(arena.boss_target_points)),
+    ):
+        if damage < threshold or ArenaEvent.objects.filter(
+            arena=arena,
+            kind=ArenaEvent.Kind.BOSS_MILESTONE,
+            metadata__milestone=milestone,
+        ).exists():
+            continue
+        ArenaEvent.objects.create(
+            arena=arena,
+            actor=actor,
+            kind=ArenaEvent.Kind.BOSS_MILESTONE,
+            message=(
+                "¡El escuadrón debilitó al jefe al 50%!"
+                if milestone == 50
+                else "¡El escuadrón derrotó al jefe!"
+            ),
+            metadata={
+                "milestone": milestone,
+                "damage_points": float(damage),
+                "boss_target_points": arena.boss_target_points,
+            },
+        )
+
+
+def _finish_battle_arena(arena, participants, boss_defeated=False):
+    if arena.status != BattleArena.Status.ACTIVE:
+        return
+    arena.status = BattleArena.Status.COMPLETED
+    if arena.rewards_granted:
+        arena.save(update_fields=["status", "updated_at"])
+        return
+
+    joined = [p for p in participants if p.status == ArenaParticipant.Status.JOINED]
+    winners = []
+    if arena.mode == BattleArena.Mode.COOP_BOSS:
+        if boss_defeated:
+            winners = joined
+    elif joined:
+        highest_score = max(p.score for p in joined)
+        if highest_score > 0:
+            winners = [p for p in joined if p.score == highest_score]
+    winner_ids = {participant.id for participant in winners}
+
+    for participant in joined:
+        is_winner = participant.id in winner_ids
+        xp_earned = (
+            180
+            if arena.mode == BattleArena.Mode.COOP_BOSS and boss_defeated
+            else 150
+            if is_winner
+            else 60
+        )
+        warrior = get_warrior_profile(participant.user)
+        warrior.xp += xp_earned
+        if is_winner:
+            warrior.wins_count += 1
+        warrior.save(update_fields=["xp", "wins_count"])
+        participant.is_winner = is_winner
+        participant.xp_earned = xp_earned
+        participant.save(update_fields=["is_winner", "xp_earned"])
+
+    arena.rewards_granted = True
+    arena.save(update_fields=["status", "rewards_granted", "updated_at"])
+    if arena.mode == BattleArena.Mode.COOP_BOSS:
+        message = (
+            "¡El escuadrón derrotó al jefe y completó la Arena!"
+            if boss_defeated
+            else "La Arena terminó; el jefe resistió esta vez."
+        )
+    elif len(winners) > 1:
+        message = "La Arena terminó en empate."
+    elif winners:
+        winner_name = get_warrior_profile(winners[0].user).display_name
+        message = f"{winner_name} ganó la Arena."
+    else:
+        message = "La Arena terminó sin puntuaciones registradas."
+    ArenaEvent.objects.create(
+        arena=arena,
+        kind=ArenaEvent.Kind.ARENA_FINISHED,
+        message=message[:240],
+        metadata={
+            "winner_participant_ids": [p.id for p in winners],
+            "boss_defeated": boss_defeated,
+        },
+    )
+    for participant in joined:
+        _create_notification(
+            recipient=participant.user,
+            actor=None,
+            kind=InAppNotification.Kind.ARENA_FINISHED,
+            title="Arena finalizada",
+            body=(
+                "¡Victoria! Derrotaron al jefe."
+                if arena.mode == BattleArena.Mode.COOP_BOSS and boss_defeated
+                else message
+            ),
+            payload={
+                "arena_id": arena.id,
+                "is_winner": participant.is_winner,
+                "xp_earned": participant.xp_earned,
+            },
+        )
+
+
+@transaction.atomic
+def sync_arena_scores(arena):
+    arena = BattleArena.objects.select_for_update().get(pk=arena.pk)
+    if (
+        arena.status != BattleArena.Status.ACTIVE
+        or arena.starts_at is None
+        or arena.ends_at is None
+    ):
+        return arena
+    today = timezone.localdate()
+    end_date = min(today, arena.ends_at)
+    participants = list(
+        ArenaParticipant.objects.select_for_update()
+        .filter(arena=arena, status=ArenaParticipant.Status.JOINED)
+        .select_related("user")
+        .order_by("id")
+    )
+    previous_scores = {
+        participant.id: Decimal(str(participant.score or 0))
+        for participant in participants
+    }
+    for participant in participants:
+        score, sessions_count = _participant_score(arena, participant, end_date)
+        old_score = previous_scores[participant.id]
+        score_changed = score != old_score
+        sessions_changed = participant.sessions_count != sessions_count
+        if score_changed or sessions_changed:
+            participant.score = float(score)
+            participant.sessions_count = sessions_count
+            participant.save(update_fields=["score", "sessions_count"])
+        if score > old_score:
+            _create_progress_event(arena, participant, score - old_score)
+
+    _sync_overtake(arena, previous_scores, participants)
+    _sync_boss_milestones(arena, participants)
+    boss_damage = sum((Decimal(str(p.score)) for p in participants), ZERO)
+    boss_defeated = (
+        arena.mode == BattleArena.Mode.COOP_BOSS
+        and boss_damage >= arena.boss_target_points
+    )
+    if today > arena.ends_at or boss_defeated:
+        _finish_battle_arena(arena, participants, boss_defeated=boss_defeated)
+    return arena
+
+
+def _participant_payload(participant):
+    warrior = get_warrior_profile(participant.user)
+    return {
+        "id": participant.id,
+        "status": participant.status,
+        "score": participant.score,
+        "sessions_count": participant.sessions_count,
+        "is_winner": participant.is_winner,
+        "xp_earned": participant.xp_earned,
+        "joined_at": participant.joined_at.isoformat() if participant.joined_at else None,
+        "warrior_profile": {
+            "display_name": warrior.display_name,
+            "civilization": warrior.civilization,
+            "archetype": warrior.archetype,
+            "level": warrior.level,
+            "xp": warrior.xp,
+            "rank_title": warrior.rank_title,
+        },
+    }
+
+
+def battle_arena_payload(arena, viewer, *, include_feed=False):
+    participants = list(
+        arena.participants.select_related("user").order_by("-score", "id")
+    )
+    participant_payloads = [_participant_payload(p) for p in participants]
+    joined = [
+        p for p in participants if p.status == ArenaParticipant.Status.JOINED
+    ]
+    viewer_participant = next((p for p in participants if p.user_id == viewer.id), None)
+    viewer_position = None
+    if viewer_participant and viewer_participant.status == ArenaParticipant.Status.JOINED:
+        viewer_position = 1 + sum(
+            1 for other in joined if other.score > viewer_participant.score
+        )
+    can_cancel = bool(
+        viewer_participant
+        and viewer.id == arena.creator_id
+        and (
+            arena.status == BattleArena.Status.PENDING
+            or (
+                arena.status == BattleArena.Status.ACTIVE
+                and not any(p.user_id != viewer.id for p in joined)
+            )
+        )
+    )
+    today = timezone.localdate()
+    days_remaining = (
+        max(0, (arena.ends_at - today).days + 1)
+        if arena.ends_at is not None and arena.status == BattleArena.Status.ACTIVE
+        else 0
+    )
+    damage_points = sum((Decimal(str(p.score)) for p in joined), ZERO)
+    boss = None
+    if arena.mode == BattleArena.Mode.COOP_BOSS:
+        target = arena.boss_target_points
+        boss = {
+            "archetype": arena.boss_archetype,
+            "target_points": target,
+            "damage_points": float(damage_points),
+            "remaining_points": float(max(ZERO, Decimal(target) - damage_points)),
+            "health_percent": (
+                max(0, min(100, 100 - float(damage_points / target * 100)))
+                if target > 0
+                else 100
+            ),
+        }
+    payload = {
+        "id": arena.id,
+        "title": arena.title,
+        "mode": arena.mode,
+        "metric": arena.metric,
+        "status": arena.status,
+        "duration_days": arena.duration_days,
+        "starts_at": arena.starts_at.isoformat() if arena.starts_at else None,
+        "ends_at": arena.ends_at.isoformat() if arena.ends_at else None,
+        "days_remaining": days_remaining,
+        "boss": boss,
+        "boss_target_points": arena.boss_target_points,
+        "rewards_granted": arena.rewards_granted,
+        "position": viewer_position,
+        "can_cancel": can_cancel,
+        "participants": participant_payloads,
+        "viewer_participant_id": (
+            viewer_participant.id if viewer_participant else None
+        ),
+    }
+    if include_feed:
+        events = arena.events.select_related("actor").order_by("-created_at", "-id")[:30]
+        payload["feed"] = [
+            {
+                "id": event.id,
+                "kind": event.kind,
+                "message": event.message,
+                "points_delta": event.points_delta,
+                "metadata": event.metadata,
+                "created_at": event.created_at.isoformat(),
+                "actor_display_name": (
+                    get_warrior_profile(event.actor).display_name
+                    if event.actor_id
+                    else None
+                ),
+            }
+            for event in events
+        ]
+    return payload

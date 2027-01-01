@@ -4,6 +4,14 @@ import { Link } from 'react-router-dom'
 import api from '../api/client'
 import { useAuth } from '../auth/useAuth'
 
+const arenaNotificationKinds = new Set([
+  'CHALLENGE_INVITE',
+  'ARENA_STARTED',
+  'ARENA_NUDGE',
+  'ARENA_OVERTAKE',
+  'ARENA_FINISHED',
+])
+
 function requestError(error, fallback) {
   return error.response?.data?.error?.message || fallback
 }
@@ -129,30 +137,49 @@ export function NotificationBell() {
             <p className="notification-empty">Todavía no tienes notificaciones.</p>
           ) : (
             <ul className="notification-list">
-              {items.map((item) => (
-                <li key={item.id} className={item.is_read ? '' : 'notification-unread'}>
-                  <div className="notification-copy">
-                    <p className="notification-title">{item.title}</p>
-                    <p className="notification-body">{item.body}</p>
-                    <time dateTime={item.created_at}>
-                      {new Intl.DateTimeFormat('es-PE', {
-                        dateStyle: 'medium',
-                        timeStyle: 'short',
-                      }).format(new Date(item.created_at))}
-                    </time>
-                  </div>
-                  {!item.is_read && (
-                    <button
-                      type="button"
-                      className="notification-read-button"
-                      aria-label={`Marcar como leída: ${item.title}`}
-                      onClick={() => markAsRead(item.id)}
-                    >
-                      Leída
-                    </button>
-                  )}
-                </li>
-              ))}
+              {items.map((item) => {
+                const battleUrl = arenaNotificationKinds.has(item.kind)
+                  ? item.payload?.arena_id
+                    ? `/arena?battle=${encodeURIComponent(item.payload.arena_id)}`
+                    : '/arena'
+                  : null
+                return (
+                  <li key={item.id} className={item.is_read ? '' : 'notification-unread'}>
+                    <div className="notification-copy">
+                      <p className="notification-title">
+                        {battleUrl ? (
+                          <Link
+                            to={battleUrl}
+                            onClick={() => {
+                              setIsOpen(false)
+                              if (!item.is_read) void markAsRead(item.id)
+                            }}
+                          >
+                            {item.title}
+                          </Link>
+                        ) : item.title}
+                      </p>
+                      <p className="notification-body">{item.body}</p>
+                      <time dateTime={item.created_at}>
+                        {new Intl.DateTimeFormat('es-PE', {
+                          dateStyle: 'medium',
+                          timeStyle: 'short',
+                        }).format(new Date(item.created_at))}
+                      </time>
+                    </div>
+                    {!item.is_read && (
+                      <button
+                        type="button"
+                        className="notification-read-button"
+                        aria-label={`Marcar como leída: ${item.title}`}
+                        onClick={() => markAsRead(item.id)}
+                      >
+                        Leída
+                      </button>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
           )}
         </section>

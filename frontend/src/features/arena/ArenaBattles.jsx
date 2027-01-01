@@ -1,0 +1,883 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ArrowLeft, ChevronDown, Clock3, Crown, RefreshCw, Shield, Swords, Trophy, Users, X } from 'lucide-react'
+import api from '../../api/client'
+import { WarriorEmblem } from './WarriorEmblem'
+
+const modes = [
+  { value: 'DUEL_1V1', label: 'Duelo 1 vs 1', description: 'Un reto directo entre dos amigos.' },
+  { value: 'COLISEUM_GROUP', label: 'Coliseo Grupal', description: 'Compite en una tabla de hasta 10 guerreros.' },
+  { value: 'COOP_BOSS', label: 'Jefe Cooperativo', description: 'Suma esfuerzos para vencer a un jefe mitológico.' },
+]
+const metrics = [
+  { value: 'ACTIVE_KCAL', label: 'Calorías de Entreno', description: 'Calorías activas registradas en tus entrenamientos.' },
+  { value: 'CALORIE_PRECISION', label: 'Precisión Calórica', description: '100/50 puntos por acercarte a tu propia meta; menos de 1200 kcal no suma. Nunca se premia comer menos.' },
+  { value: 'WORKOUT_MINUTES', label: 'Minutos de Gym', description: 'Minutos totales de ejercicio registrados.' },
+  { value: 'CONSISTENCY_DAYS', label: 'Constancia Diaria', description: '100 puntos por cada día con comida o entrenamiento registrado.' },
+]
+const bosses = [
+  { value: 'COLOSSUS', label: 'Coloso de Rodas' },
+  { value: 'MINOTAUR', label: 'Minotauro de Creta' },
+  { value: 'SPHINX', label: 'Esfinge de Giza' },
+]
+const presets = [
+  '¡A entrenar, no te quedes atrás!',
+  '¡Buen ritmo, guerrero! Sigue así',
+  '¡Te estoy alcanzando en la Arena!',
+  '¡Un último golpe contra el Jefe!',
+]
+const modeNames = Object.fromEntries(modes.map(({ value, label }) => [value, label]))
+const metricNames = Object.fromEntries(metrics.map(({ value, label }) => [value, label]))
+const bossNames = Object.fromEntries(bosses.map(({ value, label }) => [value, label]))
+const civilizationNames = { ROME: 'Roma', GREECE: 'Grecia', EGYPT: 'Egipto' }
+const numberFormat = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 1 })
+
+function errorMessage(error, fallback) {
+  return error.response?.data?.error?.message || fallback
+}
+
+function suggestedBossTarget(metric, duration, participantCount) {
+  if (metric === 'ACTIVE_KCAL') return 200 * duration * participantCount
+  if (metric === 'WORKOUT_MINUTES') return 30 * duration * participantCount
+  return 70 * duration * participantCount
+}
+
+function scoreUnit(metric) {
+  if (metric === 'ACTIVE_KCAL') return 'kcal'
+  if (metric === 'WORKOUT_MINUTES') return 'min'
+  return 'pts'
+}
+
+function BattleCreateDialog({ friends, onClose, onCreated, onGoFriends }) {
+  const [title, setTitle] = useState('')
+  const [mode, setMode] = useState('DUEL_1V1')
+  const [metric, setMetric] = useState('ACTIVE_KCAL')
+  const [duration, setDuration] = useState(7)
+  const [selectedFriendships, setSelectedFriendships] = useState([])
+  const [boss, setBoss] = useState('COLOSSUS')
+  const [bossTarget, setBossTarget] = useState(() => (
+    suggestedBossTarget('ACTIVE_KCAL', 7, 1)
+  ))
+  const [error, setError] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
+  const invitedCount = selectedFriendships.length
+  const maxFriends = mode === 'DUEL_1V1' ? 1 : 9
+  const suggested = suggestedBossTarget(metric, duration, invitedCount + 1)
+
+  function toggleFriendship(id) {
+    const next = selectedFriendships.includes(id)
+      ? selectedFriendships.filter((value) => value !== id)
+      : selectedFriendships.length < maxFriends
+        ? [...selectedFriendships, id]
+        : selectedFriendships
+    setSelectedFriendships(next)
+    setBossTarget(suggestedBossTarget(metric, duration, next.length + 1))
+  }
+
+  async function createBattle(event) {
+    event.preventDefault()
+    setError('')
+    if (mode === 'DUEL_1V1' && selectedFriendships.length !== 1) {
+      setError('Elige exactamente un amigo para el duelo.')
+      return
+    }
+    if (selectedFriendships.length < 1 || selectedFriendships.length > maxFriends) {
+      setError(`Elige entre 1 y ${maxFriends} amigos.`)
+      return
+    }
+    setIsSaving(true)
+    try {
+      const { data } = await api.post('/arena/battles', {
+        title: title.trim(),
+        mode,
+        metric,
+        duration_days: duration,
+        friendship_ids: selectedFriendships,
+        ...(mode === 'COOP_BOSS'
+          ? { boss_archetype: boss, boss_target_points: Number(bossTarget) }
+          : {}),
+      })
+      onCreated(data.id)
+    } catch (requestError) {
+      setError(errorMessage(requestError, 'No se pudo crear la Arena. Inténtalo nuevamente.'))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  return (
+    <div
+      className="arena-modal-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <section
+        className="arena-modal arena-battle-create-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="create-battle-heading"
+      >
+        <header className="arena-section-heading">
+          <div className="flex min-w-0 flex-col gap-1">
+            <p className="arena-kicker">Diseña tu desafío</p>
+            <h2 id="create-battle-heading">Crear Reto / Arena</h2>
+          </div>
+          <button type="button" className="arena-icon-button" aria-label="Cerrar" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </header>
+        <form className="arena-form" onSubmit={createBattle}>
+          <label>
+            Nombre de la Arena
+            <input
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              maxLength={100}
+              placeholder="El desafío de esta semana"
+              required
+            />
+          </label>
+
+          <fieldset className="arena-choice-fieldset">
+            <legend>Elige el modo</legend>
+            <div className="arena-mode-options">
+              {modes.map((option) => (
+                <label
+                  className={`arena-mode-option ${mode === option.value ? 'is-selected' : ''}`}
+                  key={option.value}
+                >
+                  <input
+                    type="radio"
+                    name="arena-mode"
+                    value={option.value}
+                    checked={mode === option.value}
+                    onChange={() => setMode(option.value)}
+                  />
+                  <span>{option.label}</span>
+                  <small>{option.description}</small>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <label>
+            Métrica del reto
+            <select
+              value={metric}
+              onChange={(event) => {
+                const nextMetric = event.target.value
+                setMetric(nextMetric)
+                setBossTarget(suggestedBossTarget(nextMetric, duration, invitedCount + 1))
+              }}
+            >
+              {metrics.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+            <small className="arena-field-hint">
+              {metrics.find((option) => option.value === metric)?.description}
+            </small>
+          </label>
+
+          <label>
+            Duración
+            <select
+              value={duration}
+              onChange={(event) => {
+                const nextDuration = Number(event.target.value)
+                setDuration(nextDuration)
+                setBossTarget(suggestedBossTarget(metric, nextDuration, invitedCount + 1))
+              }}
+            >
+              {[3, 7, 14, 30].map((days) => (
+                <option value={days} key={days}>{days} días</option>
+              ))}
+            </select>
+          </label>
+
+          {mode === 'COOP_BOSS' && (
+            <div className="arena-boss-fields">
+              <label>
+                Jefe mitológico
+                <select value={boss} onChange={(event) => setBoss(event.target.value)}>
+                  {bosses.map(({ value, label }) => (
+                    <option value={value} key={value}>{label}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Meta del jefe (puntos)
+                <input
+                  type="number"
+                  min="1"
+                  max="10000000"
+                  value={bossTarget}
+                  onChange={(event) => setBossTarget(event.target.value)}
+                  required
+                />
+                <small className="arena-field-hint">
+                  Sugerida para este equipo: {numberFormat.format(suggested)} puntos.
+                </small>
+              </label>
+            </div>
+          )}
+
+          <fieldset className="arena-choice-fieldset">
+            <legend>Invita amigos ({invitedCount}/{maxFriends})</legend>
+            {friends.length === 0 ? (
+              <div className="arena-empty-state">
+                <p>Primero necesitas amigos en tu escuadrón para iniciar una Arena.</p>
+                <button type="button" className="arena-secondary-button" onClick={onGoFriends}>
+                  <Users size={15} /> Ir a Amigos y Escuadrón
+                </button>
+              </div>
+            ) : (
+              <div className="arena-friend-picker">
+                {friends.map((friendship) => {
+                  const warrior = friendship.warrior_profile
+                  const checked = selectedFriendships.includes(friendship.id)
+                  return (
+                    <label className="arena-friend-picker-option" key={friendship.id}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={!checked && invitedCount >= maxFriends}
+                        onChange={() => toggleFriendship(friendship.id)}
+                      />
+                      <WarriorEmblem
+                        civilization={warrior.civilization}
+                        archetype={warrior.archetype}
+                        size={42}
+                      />
+                      <span>
+                        <strong>{warrior.display_name}</strong>
+                        <small>{civilizationNames[warrior.civilization] || warrior.civilization} · Nivel {warrior.level}</small>
+                      </span>
+                    </label>
+                  )
+                })}
+              </div>
+            )}
+          </fieldset>
+
+          {error && <p className="arena-error" role="alert">{error}</p>}
+          <div className="arena-dialog-actions">
+            <button type="button" className="arena-secondary-button" onClick={onClose}>Cancelar</button>
+            <button
+              type="submit"
+              className="arena-primary-button"
+              disabled={isSaving || friends.length === 0}
+            >
+              {isSaving ? 'Creando…' : 'Crear Arena'}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  )
+}
+
+function ArenaCard({ arena, invitation, onOpen, onInviteAction, onCancel }) {
+  const joined = arena.participants.filter((participant) => participant.status === 'JOINED')
+  const winners = joined.filter((participant) => participant.is_winner)
+  const viewer = arena.participants.find(
+    (participant) => participant.id === arena.viewer_participant_id,
+  )
+  const boss = arena.boss
+  return (
+    <article className={`arena-battle-card ${invitation ? 'arena-battle-card--invitation' : ''}`}>
+      <div className="arena-battle-card-main">
+        <div className="arena-battle-card-icon">
+          {arena.mode === 'COOP_BOSS' ? <Shield size={20} /> : <Swords size={20} />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="arena-kicker">{modeNames[arena.mode]} · {metricNames[arena.metric]}</p>
+          <h3>{arena.title}</h3>
+          <p className="arena-battle-card-meta">
+            {invitation
+              ? 'Invitación pendiente'
+              : arena.status === 'PENDING'
+                ? 'Esperando que el rival acepte'
+                : arena.status === 'COMPLETED'
+                  ? 'Finalizada'
+                : `${arena.days_remaining} ${arena.days_remaining === 1 ? 'día' : 'días'} restantes`}
+            {' · '}{joined.length} {joined.length === 1 ? 'guerrero unido' : 'guerreros unidos'}
+          </p>
+          {arena.status === 'COMPLETED' && (
+            <p className="arena-battle-result">
+              {arena.mode === 'COOP_BOSS'
+                ? winners.length > 0 ? 'Jefe derrotado por el escuadrón' : 'El jefe resistió'
+                : winners.length > 1
+                  ? 'Empate'
+                  : winners.length === 1
+                    ? `Ganador: ${winners[0].warrior_profile.display_name}`
+                    : 'Sin ganador'}
+              {' · '}Tu recompensa: +{viewer?.xp_earned || 0} XP
+            </p>
+          )}
+          {arena.position != null && !invitation && (
+            <p className="arena-battle-position">
+              Tu puesto: <strong>#{arena.position}</strong>
+            </p>
+          )}
+          {boss && (
+            <div className="arena-boss-mini">
+              <span>{bossNames[boss.archetype]} · {numberFormat.format(boss.damage_points)} / {numberFormat.format(boss.target_points)} pts</span>
+              <span className="arena-boss-health-track">
+                <span style={{ width: `${boss.health_percent}%` }} />
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="arena-battle-card-actions">
+        {invitation ? (
+          <>
+            <button
+              type="button"
+              className="arena-primary-button"
+              onClick={() => onInviteAction(arena.id, 'accept')}
+            >
+              Aceptar Reto
+            </button>
+            <button
+              type="button"
+              className="arena-secondary-button"
+              onClick={() => onInviteAction(arena.id, 'decline')}
+            >
+              Rechazar
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="arena-secondary-button" onClick={() => onOpen(arena.id)}>
+              Ver Arena
+            </button>
+            {arena.can_cancel && (
+              <button
+                type="button"
+                className="arena-icon-button"
+                aria-label={`Cancelar ${arena.title}`}
+                onClick={() => onCancel(arena.id)}
+              >
+                <X size={16} />
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </article>
+  )
+}
+
+function BossIllustration({ archetype }) {
+  const face = {
+    COLOSSUS: 'M50 17 75 29v23c0 20-11 34-25 43C36 86 25 72 25 52V29l25-12Z',
+    MINOTAUR: 'M34 30 22 17l-3 27 16 6m31-20 12-13 3 27-16 6M50 23 73 35v23L50 81 27 58V35l23-12Z',
+    SPHINX: 'M50 18 74 31v21c0 19-9 31-24 43-15-12-24-24-24-43V31l24-13Z',
+  }[archetype] || 'M50 17 75 29v23c0 20-11 34-25 43C36 86 25 72 25 52V29l25-12Z'
+  return (
+    <svg className="arena-boss-illustration" viewBox="0 0 100 100" role="img" aria-label={bossNames[archetype]}>
+      <path d={face} fill="var(--surface-soft)" stroke="var(--carbs)" strokeWidth="3" strokeLinejoin="round" />
+      <path d="M37 48h7m12 0h7M42 67c5 4 11 4 16 0" fill="none" stroke="var(--protein)" strokeWidth="4" strokeLinecap="round" />
+      <path d="M50 34v8" stroke="var(--energy)" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function BattleDetail({ arenaId, onBack }) {
+  const [arena, setArena] = useState(null)
+  const [error, setError] = useState('')
+  const [feedback, setFeedback] = useState('')
+  const [isRefreshing, setIsRefreshing] = useState(false)
+  const [targetParticipant, setTargetParticipant] = useState('all')
+  const [isSendingNudge, setIsSendingNudge] = useState(false)
+
+  const refresh = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setIsRefreshing(true)
+    try {
+      const { data } = await api.get(`/arena/battles/${arenaId}`)
+      setArena(data)
+      setError('')
+    } catch (requestError) {
+      setError(errorMessage(requestError, 'No se pudo actualizar la Arena.'))
+    } finally {
+      if (showSpinner) setIsRefreshing(false)
+    }
+  }, [arenaId])
+
+  useEffect(() => {
+    let intervalId = null
+    const startPolling = () => {
+      if (intervalId !== null) return
+      void refresh()
+      intervalId = window.setInterval(() => {
+        void refresh()
+      }, 15_000)
+    }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        startPolling()
+      } else if (intervalId !== null) {
+        window.clearInterval(intervalId)
+        intervalId = null
+      }
+    }
+    const firstRefreshId = window.setTimeout(handleVisibilityChange, 0)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      window.clearTimeout(firstRefreshId)
+      if (intervalId !== null) window.clearInterval(intervalId)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [refresh])
+
+  const joined = useMemo(
+    () => arena?.participants.filter((participant) => participant.status === 'JOINED') || [],
+    [arena],
+  )
+  const viewer = arena?.participants.find(
+    (participant) => participant.id === arena.viewer_participant_id,
+  )
+  const rival = joined.find((participant) => participant.id !== viewer?.id)
+  const maxScore = Math.max(1, ...joined.map((participant) => participant.score))
+
+  async function sendNudge(message) {
+    setError('')
+    setFeedback('')
+    setIsSendingNudge(true)
+    try {
+      await api.post(`/arena/battles/${arenaId}/nudge`, {
+        message,
+        ...(targetParticipant !== 'all'
+          ? { target_participant_id: Number(targetParticipant) }
+          : {}),
+      })
+      setFeedback('¡Ánimo enviado!')
+      await refresh()
+    } catch (requestError) {
+      setError(errorMessage(requestError, 'No se pudo enviar el ánimo.'))
+    } finally {
+      setIsSendingNudge(false)
+    }
+  }
+
+  async function respondToInvitation(action) {
+    setError('')
+    try {
+      await api.post(`/arena/battles/${arenaId}/${action}`)
+      if (action === 'decline') {
+        await onBack()
+        return
+      }
+      setFeedback('Aceptaste el reto. ¡La Arena está en vivo!')
+      await refresh()
+    } catch (requestError) {
+      setError(errorMessage(requestError, 'No se pudo responder a la invitación.'))
+    }
+  }
+
+  if (!arena) {
+    return (
+      <section className="arena-battle-detail">
+        <button type="button" className="arena-secondary-button" onClick={onBack}>
+          <ArrowLeft size={16} /> Volver a Arenas
+        </button>
+        {error
+          ? <p className="arena-error arena-feedback" role="alert">{error}</p>
+          : <p role="status" className="arena-detail-loading">Cargando Arena…</p>}
+      </section>
+    )
+  }
+
+  return (
+    <section className="arena-battle-detail">
+      <header className="arena-detail-header">
+        <button type="button" className="arena-secondary-button" onClick={onBack}>
+          <ArrowLeft size={16} /> Volver
+        </button>
+        <div className="arena-detail-heading">
+          <p className="arena-kicker">{modeNames[arena.mode]} · {metricNames[arena.metric]}</p>
+          <h2>{arena.title}</h2>
+          <p>
+            {arena.status === 'ACTIVE'
+              ? <><span className="arena-live-dot" /> En vivo · {arena.days_remaining} {arena.days_remaining === 1 ? 'día' : 'días'} restantes</>
+              : arena.status === 'PENDING'
+                ? 'Esperando respuesta del rival'
+                : arena.status === 'COMPLETED'
+                  ? 'Arena finalizada'
+                  : 'Arena cancelada'}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="arena-icon-button"
+          aria-label="Actualizar Arena"
+          disabled={isRefreshing}
+          onClick={() => refresh(true)}
+        >
+          <RefreshCw size={17} className={isRefreshing ? 'animate-spin' : ''} />
+        </button>
+      </header>
+
+      {error && <p className="arena-error arena-feedback" role="alert">{error}</p>}
+      {feedback && <p className="arena-success arena-feedback" role="status">{feedback}</p>}
+      {viewer?.status === 'INVITED' && (
+        <section className="arena-invitation-response">
+          <p>Te invitaron a participar en esta Arena.</p>
+          <div>
+            <button
+              type="button"
+              className="arena-primary-button"
+              onClick={() => respondToInvitation('accept')}
+            >
+              Aceptar Reto
+            </button>
+            <button
+              type="button"
+              className="arena-secondary-button"
+              onClick={() => respondToInvitation('decline')}
+            >
+              Rechazar
+            </button>
+          </div>
+        </section>
+      )}
+
+      {arena.mode === 'DUEL_1V1' && (
+        <section className="arena-versus-card" aria-label="Marcador del duelo">
+          {[viewer, rival].map((participant, index) => participant ? (
+            <article className={`arena-versus-player ${index === 0 ? 'arena-versus-player--left' : ''}`} key={participant.id}>
+              <WarriorEmblem
+                civilization={participant.warrior_profile.civilization}
+                archetype={participant.warrior_profile.archetype}
+                size={76}
+              />
+              <p>{participant.warrior_profile.display_name}</p>
+              <small>Nivel {participant.warrior_profile.level}</small>
+              <strong>{numberFormat.format(participant.score)} <small>{scoreUnit(arena.metric)}</small></strong>
+              <span className="arena-score-track">
+                <span style={{ width: `${(participant.score / maxScore) * 100}%` }} />
+              </span>
+            </article>
+          ) : (
+            <article className="arena-versus-player arena-versus-waiting" key={`waiting-${index}`}>
+              <Users size={32} />
+              <p>Esperando rival</p>
+            </article>
+          ))}
+          <span className="arena-versus-label">VS</span>
+        </section>
+      )}
+
+      {arena.mode === 'COLISEUM_GROUP' && (
+        <section className="arena-leaderboard" aria-labelledby="arena-leaderboard-heading">
+          <h3 id="arena-leaderboard-heading"><Trophy size={18} /> Tabla del Coliseo</h3>
+          {arena.participants.map((participant) => {
+            const rank = participant.status === 'JOINED'
+              ? 1 + joined.filter((other) => other.score > participant.score).length
+              : null
+            return (
+              <article className="arena-leaderboard-row" key={participant.id}>
+                <span className={`arena-medal ${rank === 1 ? 'arena-medal--1' : ''}`}>
+                  {rank == null ? '—' : `#${rank}`}
+                </span>
+              <WarriorEmblem
+                civilization={participant.warrior_profile.civilization}
+                archetype={participant.warrior_profile.archetype}
+                size={46}
+              />
+              <div className="min-w-0 flex-1">
+                <strong>{participant.warrior_profile.display_name}</strong>
+                <small>
+                  {civilizationNames[participant.warrior_profile.civilization]
+                    || participant.warrior_profile.civilization}
+                  {' · '}Nivel {participant.warrior_profile.level}
+                </small>
+                <span className="arena-score-track">
+                  <span style={{ width: `${(participant.score / maxScore) * 100}%` }} />
+                </span>
+              </div>
+              <strong className="arena-leaderboard-score">
+                {participant.status === 'JOINED'
+                  ? `${numberFormat.format(participant.score)} ${scoreUnit(arena.metric)}`
+                  : 'Invitado'}
+              </strong>
+              </article>
+            )
+          })}
+        </section>
+      )}
+
+      {arena.mode === 'COOP_BOSS' && (
+        <section className="arena-boss-card" aria-labelledby="arena-boss-heading">
+          <div className="arena-boss-art">
+            <BossIllustration archetype={arena.boss.archetype} />
+          </div>
+          <div className="arena-boss-details">
+            <p className="arena-kicker">Jefe cooperativo</p>
+            <h3 id="arena-boss-heading">{bossNames[arena.boss.archetype]}</h3>
+            <p>{numberFormat.format(arena.boss.remaining_points)} de {numberFormat.format(arena.boss.target_points)} puntos de vida restantes</p>
+            <div
+              className="arena-boss-health-track arena-boss-health-track--large"
+              role="progressbar"
+              aria-label="Vida restante del jefe"
+              aria-valuenow={Math.round(arena.boss.health_percent)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <span style={{ width: `${arena.boss.health_percent}%` }} />
+            </div>
+            <p className="arena-boss-damage">
+              Daño del escuadrón: {numberFormat.format(arena.boss.damage_points)} / {numberFormat.format(arena.boss.target_points)}
+            </p>
+          </div>
+          <div className="arena-boss-contributions">
+            {joined.map((participant) => (
+              <article key={participant.id}>
+                <WarriorEmblem
+                  civilization={participant.warrior_profile.civilization}
+                  archetype={participant.warrior_profile.archetype}
+                  size={42}
+                />
+                <span>{participant.warrior_profile.display_name}</span>
+                <strong>{numberFormat.format(participant.score)} {scoreUnit(arena.metric)}</strong>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {arena.status === 'ACTIVE' && joined.length > 1 && (
+        <section className="arena-nudge-panel" aria-labelledby="arena-nudge-heading">
+          <div className="arena-section-heading">
+            <div>
+              <p className="arena-kicker">Un toque basta</p>
+              <h3 id="arena-nudge-heading">Barra de aliento</h3>
+            </div>
+            <select
+              aria-label="Destinatario del ánimo"
+              value={targetParticipant}
+              onChange={(event) => setTargetParticipant(event.target.value)}
+            >
+              <option value="all">Toda la escuadra</option>
+              {joined.filter((participant) => participant.id !== viewer?.id).map((participant) => (
+                <option value={participant.id} key={participant.id}>
+                  {participant.warrior_profile.display_name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="arena-nudge-presets">
+            {presets.map((preset) => (
+              <button
+                type="button"
+                className="arena-nudge-chip"
+                key={preset}
+                disabled={isSendingNudge}
+                onClick={() => sendNudge(preset)}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+          <p className="arena-field-hint">Puedes enviar un ánimo por Arena cada 15 minutos.</p>
+        </section>
+      )}
+
+      {arena.feed?.length > 0 && (
+        <section className="arena-feed" aria-labelledby="arena-feed-heading">
+          <h3 id="arena-feed-heading"><Clock3 size={18} /> Feed de Batalla</h3>
+          <ol>
+            {arena.feed.map((event) => (
+              <li key={event.id} className={`arena-feed-event arena-feed-event--${event.kind.toLowerCase()}`}>
+                <span className="arena-feed-marker" />
+                <div>
+                  <p>{event.message}</p>
+                  <time dateTime={event.created_at}>
+                    {new Intl.DateTimeFormat('es-PE', {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    }).format(new Date(event.created_at))}
+                  </time>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      {arena.status === 'COMPLETED' && (
+        <section className="arena-finished-summary" role="status">
+          <Crown size={20} />
+          <p>
+            {arena.participants.some((participant) => participant.is_winner)
+              ? `XP ganado: ${numberFormat.format(viewer?.xp_earned || 0)}`
+              : 'Arena finalizada. Sigue sumando constancia para el próximo reto.'}
+          </p>
+        </section>
+      )}
+    </section>
+  )
+}
+
+export function ArenaBattles({ friends, battleId, onOpenBattle, onCloseBattle, onGoFriends }) {
+  const [battles, setBattles] = useState({ invitations: [], active: [], completed: [] })
+  const [isLoading, setIsLoading] = useState(true)
+  const [isCreating, setIsCreating] = useState(false)
+  const [showCompleted, setShowCompleted] = useState(false)
+  const [error, setError] = useState('')
+
+  const loadBattles = useCallback(async () => {
+    setError('')
+    try {
+      const { data } = await api.get('/arena/battles')
+      setBattles({
+        invitations: data.invitations || [],
+        active: data.active || [],
+        completed: data.completed || [],
+      })
+    } catch (requestError) {
+      setError(errorMessage(requestError, 'No se pudieron cargar las Arenas.'))
+    } finally {
+      setIsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (battleId) return undefined
+    const timerId = window.setTimeout(() => {
+      void loadBattles()
+    }, 0)
+    return () => window.clearTimeout(timerId)
+  }, [battleId, loadBattles])
+
+  async function handleInvitation(arenaId, action) {
+    setError('')
+    try {
+      await api.post(`/arena/battles/${arenaId}/${action}`)
+      await loadBattles()
+    } catch (requestError) {
+      setError(errorMessage(requestError, 'No se pudo responder a la invitación.'))
+    }
+  }
+
+  async function cancelBattle(arenaId) {
+    setError('')
+    try {
+      await api.post(`/arena/battles/${arenaId}/cancel`)
+      await loadBattles()
+    } catch (requestError) {
+      setError(errorMessage(requestError, 'No se pudo cancelar la Arena.'))
+    }
+  }
+
+  async function createdBattle(arenaId) {
+    setIsCreating(false)
+    await loadBattles()
+    onOpenBattle(arenaId)
+  }
+
+  function backToBattles() {
+    onCloseBattle()
+  }
+
+  if (battleId) {
+    return (
+      <BattleDetail
+        key={battleId}
+        arenaId={battleId}
+        onBack={backToBattles}
+      />
+    )
+  }
+
+  return (
+    <section className="arena-battles-section" aria-label="Arenas de Batalla">
+      <header className="arena-battle-list-heading">
+        <div>
+          <p className="arena-kicker">Desafíos que suman hábitos</p>
+          <h2>Arenas de Batalla</h2>
+        </div>
+        <button type="button" className="arena-primary-button" onClick={() => setIsCreating(true)}>
+          <Swords size={16} /> Crear Reto / Arena
+        </button>
+      </header>
+      {error && <p className="arena-error arena-feedback" role="alert">{error}</p>}
+      {isLoading ? (
+        <p className="arena-detail-loading" role="status">Cargando tus Arenas…</p>
+      ) : (
+        <>
+          {battles.invitations.length > 0 && (
+            <section className="arena-list-section" aria-labelledby="battle-invitations-heading">
+              <h3 id="battle-invitations-heading">Invitaciones recibidas</h3>
+              {battles.invitations.map((arena) => (
+                <ArenaCard
+                  key={arena.id}
+                  arena={arena}
+                  invitation
+                  onInviteAction={handleInvitation}
+                  onOpen={onOpenBattle}
+                  onCancel={cancelBattle}
+                />
+              ))}
+            </section>
+          )}
+          <section className="arena-list-section" aria-labelledby="active-battles-heading">
+            <h3 id="active-battles-heading">Arenas Activas</h3>
+            {battles.active.length > 0 ? (
+              battles.active.map((arena) => (
+                <ArenaCard
+                  key={arena.id}
+                  arena={arena}
+                  onOpen={onOpenBattle}
+                  onInviteAction={handleInvitation}
+                  onCancel={cancelBattle}
+                />
+              ))
+            ) : (
+              <div className="arena-empty-state arena-battles-empty">
+                <span className="arena-coming-icon"><Trophy size={23} /></span>
+                <h3>Tu próxima hazaña empieza aquí</h3>
+                <p>Invita a tus amigos a un duelo, reúne un Coliseo o enfréntense a un jefe mitológico.</p>
+              </div>
+            )}
+          </section>
+          {battles.completed.length > 0 && (
+            <section className="arena-list-section arena-completed-section">
+              <button
+                type="button"
+                className="arena-completed-toggle"
+                aria-expanded={showCompleted}
+                onClick={() => setShowCompleted((shown) => !shown)}
+              >
+                <span>Batallas Finalizadas ({battles.completed.length})</span>
+                <ChevronDown size={18} className={showCompleted ? 'rotate-180' : ''} />
+              </button>
+              {showCompleted && battles.completed.map((arena) => (
+                <ArenaCard
+                  key={arena.id}
+                  arena={arena}
+                  onOpen={onOpenBattle}
+                  onInviteAction={handleInvitation}
+                  onCancel={cancelBattle}
+                />
+              ))}
+            </section>
+          )}
+        </>
+      )}
+      {isCreating && (
+        <BattleCreateDialog
+          friends={friends}
+          onClose={() => setIsCreating(false)}
+          onCreated={createdBattle}
+          onGoFriends={() => {
+            setIsCreating(false)
+            onGoFriends()
+          }}
+        />
+      )}
+    </section>
+  )
+}

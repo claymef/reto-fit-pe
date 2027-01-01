@@ -1,6 +1,7 @@
 import secrets
 
 from django.conf import settings
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import F, Q
 
@@ -163,5 +164,147 @@ class InAppNotification(models.Model):
             models.Index(
                 fields=["recipient", "is_read", "-created_at"],
                 name="arena_notif_read_date_idx",
+            )
+        ]
+
+
+class BattleArena(models.Model):
+    class Mode(models.TextChoices):
+        DUEL_1V1 = "DUEL_1V1", "Duelo 1 vs 1"
+        COLISEUM_GROUP = "COLISEUM_GROUP", "Coliseo grupal"
+        COOP_BOSS = "COOP_BOSS", "Jefe cooperativo"
+
+    class Metric(models.TextChoices):
+        ACTIVE_KCAL = "ACTIVE_KCAL", "Calorías activas"
+        CALORIE_PRECISION = "CALORIE_PRECISION", "Precisión calórica"
+        WORKOUT_MINUTES = "WORKOUT_MINUTES", "Minutos de ejercicio"
+        CONSISTENCY_DAYS = "CONSISTENCY_DAYS", "Días de constancia"
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pendiente"
+        ACTIVE = "ACTIVE", "Activa"
+        COMPLETED = "COMPLETED", "Completada"
+        CANCELLED = "CANCELLED", "Cancelada"
+
+    class BossArchetype(models.TextChoices):
+        COLOSSUS = "COLOSSUS", "Coloso de Rodas"
+        MINOTAUR = "MINOTAUR", "Minotauro de Creta"
+        SPHINX = "SPHINX", "Esfinge de Giza"
+
+    title = models.CharField(max_length=100)
+    creator = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="created_battle_arenas",
+    )
+    mode = models.CharField(max_length=20, choices=Mode.choices)
+    metric = models.CharField(max_length=24, choices=Metric.choices)
+    status = models.CharField(
+        max_length=10, choices=Status.choices, default=Status.PENDING
+    )
+    duration_days = models.PositiveSmallIntegerField()
+    starts_at = models.DateField(null=True, blank=True)
+    ends_at = models.DateField(null=True, blank=True)
+    boss_archetype = models.CharField(
+        max_length=12, choices=BossArchetype.choices, null=True, blank=True
+    )
+    boss_target_points = models.PositiveIntegerField(default=0)
+    rewards_granted = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(
+                fields=["status", "ends_at"],
+                name="arena_battle_status_end_idx",
+            )
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(duration_days__in=[3, 7, 14, 30]),
+                name="arena_battle_duration_valid",
+            )
+        ]
+
+
+class ArenaParticipant(models.Model):
+    class Status(models.TextChoices):
+        INVITED = "INVITED", "Invitado"
+        JOINED = "JOINED", "Unido"
+        DECLINED = "DECLINED", "Rechazado"
+
+    arena = models.ForeignKey(
+        BattleArena,
+        on_delete=models.CASCADE,
+        related_name="participants",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="arena_participations",
+    )
+    status = models.CharField(
+        max_length=10, choices=Status.choices, default=Status.INVITED
+    )
+    score = models.FloatField(default=0, validators=[MinValueValidator(0)])
+    sessions_count = models.PositiveIntegerField(default=0)
+    is_winner = models.BooleanField(default=False)
+    xp_earned = models.PositiveIntegerField(default=0)
+    joined_at = models.DateTimeField(null=True, blank=True)
+    last_nudged_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-score", "joined_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["arena", "user"],
+                name="arena_participant_unique_user",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["user", "status"],
+                name="arena_part_user_status_idx",
+            )
+        ]
+
+
+class ArenaEvent(models.Model):
+    class Kind(models.TextChoices):
+        ARENA_CREATED = "ARENA_CREATED", "Arena creada"
+        PLAYER_JOINED = "PLAYER_JOINED", "Guerrero unido"
+        ARENA_STARTED = "ARENA_STARTED", "Arena iniciada"
+        PROGRESS_UPDATE = "PROGRESS_UPDATE", "Progreso actualizado"
+        OVERTAKE = "OVERTAKE", "Adelantamiento"
+        NUDGE = "NUDGE", "Ánimo"
+        BOSS_MILESTONE = "BOSS_MILESTONE", "Hito del jefe"
+        ARENA_FINISHED = "ARENA_FINISHED", "Arena finalizada"
+
+    arena = models.ForeignKey(
+        BattleArena,
+        on_delete=models.CASCADE,
+        related_name="events",
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="arena_events",
+        null=True,
+        blank=True,
+    )
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    message = models.CharField(max_length=240)
+    points_delta = models.IntegerField(default=0)
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(
+                fields=["arena", "-created_at"],
+                name="arena_event_feed_idx",
             )
         ]

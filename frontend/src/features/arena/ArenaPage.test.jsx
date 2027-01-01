@@ -34,9 +34,75 @@ const incomingRequest = {
     active_streak_days: 4,
   },
 }
+const acceptedFriendship = {
+  id: 12,
+  status: 'ACCEPTED',
+  warrior_profile: {
+    display_name: 'Guerrero Dos',
+    civilization: 'GREECE',
+    archetype: 'SPARTAN',
+    level: 3,
+    xp: 2400,
+    active_streak_days: 4,
+  },
+}
+const duelDetail = {
+  id: 22,
+  title: 'Reto de prueba',
+  mode: 'DUEL_1V1',
+  metric: 'ACTIVE_KCAL',
+  status: 'ACTIVE',
+  days_remaining: 4,
+  boss: null,
+  position: 1,
+  viewer_participant_id: 101,
+  participants: [
+    {
+      id: 101,
+      user_id: 1,
+      status: 'JOINED',
+      score: 210,
+      sessions_count: 2,
+      is_winner: false,
+      xp_earned: 0,
+      warrior_profile: {
+        display_name: 'Guerrera Uno',
+        civilization: 'ROME',
+        archetype: 'GLADIATOR',
+        level: 2,
+        xp: 1250,
+        rank_title: 'Legionario',
+      },
+    },
+    {
+      id: 102,
+      user_id: 2,
+      status: 'JOINED',
+      score: 80,
+      sessions_count: 1,
+      is_winner: false,
+      xp_earned: 0,
+      warrior_profile: acceptedFriendship.warrior_profile,
+    },
+  ],
+  feed: [{
+    id: 900,
+    kind: 'PROGRESS_UPDATE',
+    message: 'Guerrera Uno sumó +210 kcal.',
+    points_delta: 210,
+    created_at: '2027-01-01T10:00:00Z',
+  }],
+}
+const battleSummary = {
+  ...duelDetail,
+  participants: duelDetail.participants,
+  can_cancel: false,
+}
 
 describe('ArenaPage', () => {
   let friendLists
+  let battles
+  let battleDetail
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -45,16 +111,30 @@ describe('ArenaPage', () => {
       incoming_requests: [incomingRequest],
       outgoing_requests: [],
     }
+    battles = { invitations: [], active: [], completed: [] }
+    battleDetail = duelDetail
     api.get.mockImplementation((path) => {
       if (path === '/arena/warrior/me') return Promise.resolve({ data: warrior })
       if (path === '/arena/friends') return Promise.resolve({ data: friendLists })
+      if (path === '/arena/battles') return Promise.resolve({ data: battles })
+      if (path.startsWith('/arena/battles/')) return Promise.resolve({ data: battleDetail })
       return Promise.resolve({ data: {} })
     })
     api.patch.mockResolvedValue({
       data: { ...warrior, civilization: 'GREECE', archetype: 'SPARTAN' },
     })
     api.post.mockImplementation((path) => {
-      if (path.endsWith('/accept')) {
+      if (path === '/arena/battles') {
+        battles = { invitations: [], active: [battleSummary], completed: [] }
+        return Promise.resolve({ data: { id: battleSummary.id } })
+      }
+      if (path === '/arena/battles/31/accept') {
+        battles = { invitations: [], active: [battleSummary], completed: [] }
+      }
+      if (path.startsWith('/arena/battles/') && path.endsWith('/nudge')) {
+        return Promise.resolve({ data: { message: 'El ánimo se envió.' } })
+      }
+      if (path === '/arena/friends/42/accept') {
         friendLists = {
           friends: [{ ...incomingRequest, status: 'ACCEPTED' }],
           incoming_requests: [],
@@ -130,5 +210,114 @@ describe('ArenaPage', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/arena/friends/42/accept'))
     expect(await screen.findByRole('heading', { name: 'Tu escuadrón' })).toBeInTheDocument()
     expect(screen.getByText(/1 amigo/)).toBeInTheDocument()
+  })
+
+  it('creates a duel with a friend and opens its live detail', async () => {
+    friendLists.friends = [acceptedFriendship]
+    battles.active = [battleSummary]
+    renderArena()
+    await screen.findByRole('heading', { name: 'Arenas de Batalla' })
+    fireEvent.click(screen.getByRole('button', { name: 'Crear Reto / Arena' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Crear Reto / Arena' })
+    fireEvent.change(within(dialog).getByLabelText('Nombre de la Arena'), {
+      target: { value: 'Reto de prueba' },
+    })
+    fireEvent.click(within(dialog).getByRole('checkbox'))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Crear Arena' }))
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/arena/battles', {
+      title: 'Reto de prueba',
+      mode: 'DUEL_1V1',
+      metric: 'ACTIVE_KCAL',
+      duration_days: 7,
+      friendship_ids: [acceptedFriendship.id],
+    }))
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/arena/battles/22'))
+    expect(await screen.findByRole('heading', { name: 'Reto de prueba' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Marcador del duelo' })).toBeInTheDocument()
+    expect(screen.getByText('Guerrera Uno sumó +210 kcal.')).toBeInTheDocument()
+  })
+
+  it('accepts a battle invitation and refreshes the active arena list', async () => {
+    battles.invitations = [battleSummary]
+    api.post.mockImplementation((path) => {
+      if (path === '/arena/battles/22/accept') {
+        battles = { invitations: [], active: [battleSummary], completed: [] }
+      }
+      return Promise.resolve({ data: { message: 'Te uniste a la Arena.' } })
+    })
+    renderArena()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Aceptar Reto' }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/arena/battles/22/accept'))
+    expect(await screen.findByRole('heading', { name: 'Arenas Activas' })).toBeInTheDocument()
+    expect(screen.queryByText('Invitación pendiente')).not.toBeInTheDocument()
+  })
+
+  it('lets an invited player accept from the linked battle detail', async () => {
+    battleDetail = {
+      ...duelDetail,
+      participants: [
+        { ...duelDetail.participants[0], status: 'INVITED' },
+        duelDetail.participants[1],
+      ],
+    }
+    api.post.mockImplementation((path) => {
+      if (path === '/arena/battles/22/accept') {
+        battleDetail = {
+          ...duelDetail,
+          participants: [
+            { ...duelDetail.participants[0], status: 'JOINED' },
+            duelDetail.participants[1],
+          ],
+        }
+      }
+      return Promise.resolve({ data: { message: 'Te uniste a la Arena.' } })
+    })
+    renderArena('/arena?battle=22')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Aceptar Reto' }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/arena/battles/22/accept'))
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Aceptaste el reto. ¡La Arena está en vivo!',
+    )
+  })
+
+  it('shows cooperative boss details and sends a nudge to the squad', async () => {
+    battles.active = [{
+      ...battleSummary,
+      mode: 'COOP_BOSS',
+      boss: {
+        archetype: 'MINOTAUR',
+        target_points: 500,
+        damage_points: 180,
+        remaining_points: 320,
+        health_percent: 64,
+      },
+    }]
+    battleDetail = {
+      ...duelDetail,
+      mode: 'COOP_BOSS',
+      boss: {
+        archetype: 'MINOTAUR',
+        target_points: 500,
+        damage_points: 180,
+        remaining_points: 320,
+        health_percent: 64,
+      },
+    }
+    renderArena()
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver Arena' }))
+
+    expect(await screen.findByRole('heading', { name: 'Minotauro de Creta' })).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Vida restante del jefe' })).toHaveAttribute('aria-valuenow', '64')
+    fireEvent.click(screen.getByRole('button', { name: '¡Buen ritmo, guerrero! Sigue así' }))
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/arena/battles/22/nudge', {
+      message: '¡Buen ritmo, guerrero! Sigue así',
+    }))
+    expect(await screen.findByRole('status')).toHaveTextContent('¡Ánimo enviado!')
+    expect(screen.getByText('Guerrera Uno sumó +210 kcal.')).toBeInTheDocument()
   })
 })

@@ -5,16 +5,28 @@ from django.http import HttpRequest, JsonResponse
 from django.shortcuts import get_object_or_404
 from ninja import Field, Router, Schema
 
-from arena.models import Friendship, InAppNotification
+from arena.models import (
+    ArenaParticipant,
+    BattleArena,
+    Friendship,
+    InAppNotification,
+)
 from arena.services import (
     ArenaServiceError,
     accept_friendship,
+    accept_battle_invitation,
+    battle_arena_payload,
+    cancel_battle_arena,
+    create_battle_arena,
+    decline_battle_invitation,
     decline_friendship,
     friendship_payload,
     get_warrior_profile,
     notification_payload,
     remove_friendship,
     request_friendship,
+    send_arena_nudge,
+    sync_arena_scores,
     warrior_payload,
 )
 
@@ -32,6 +44,26 @@ class WarriorPatchIn(Schema):
 
 class FriendRequestIn(Schema):
     friend_code: str = Field(..., min_length=1, max_length=32)
+
+
+class BattleCreateIn(Schema):
+    title: str = Field(..., min_length=1, max_length=100)
+    mode: Literal["DUEL_1V1", "COLISEUM_GROUP", "COOP_BOSS"]
+    metric: Literal[
+        "ACTIVE_KCAL",
+        "CALORIE_PRECISION",
+        "WORKOUT_MINUTES",
+        "CONSISTENCY_DAYS",
+    ]
+    duration_days: Literal[3, 7, 14, 30]
+    friendship_ids: list[int] = Field(..., min_length=1, max_length=9)
+    boss_archetype: Literal["COLOSSUS", "MINOTAUR", "SPHINX"] | None = None
+    boss_target_points: int | None = Field(None, ge=0, le=10_000_000)
+
+
+class ArenaNudgeIn(Schema):
+    message: str = Field(..., min_length=1, max_length=120)
+    target_participant_id: int | None = None
 
 
 ARCHETYPES_BY_CIVILIZATION = {
@@ -210,3 +242,154 @@ def post_mark_all_notifications_read(request: HttpRequest):
         is_read=False,
     ).update(is_read=True)
     return {"message": "Todas las notificaciones se marcaron como leídas."}
+
+
+@router.get("/battles")
+def list_battles(request: HttpRequest):
+    user = request.auth
+    active_ids = list(
+        ArenaParticipant.objects.filter(
+            user=user,
+            status=ArenaParticipant.Status.JOINED,
+            arena__status=BattleArena.Status.ACTIVE,
+        )
+        .values_list("arena_id", flat=True)
+        .distinct()
+    )
+    for arena_id in active_ids:
+        sync_arena_scores(BattleArena(id=arena_id))
+
+    invitations = (
+        ArenaParticipant.objects.filter(
+            user=user,
+            status=ArenaParticipant.Status.INVITED,
+            arena__status__in=[
+                BattleArena.Status.PENDING,
+                BattleArena.Status.ACTIVE,
+            ],
+        )
+        .select_related("arena")
+        .order_by("-arena__created_at")
+    )
+    current = (
+        ArenaParticipant.objects.filter(
+            user=user,
+            status=ArenaParticipant.Status.JOINED,
+            arena__status__in=[
+                BattleArena.Status.PENDING,
+                BattleArena.Status.ACTIVE,
+            ],
+        )
+        .select_related("arena")
+        .order_by("-arena__created_at")
+    )
+    completed = (
+        ArenaParticipant.objects.filter(
+            user=user,
+            status=ArenaParticipant.Status.JOINED,
+            arena__status=BattleArena.Status.COMPLETED,
+        )
+        .select_related("arena")
+        .order_by("-arena__created_at")
+    )
+    return {
+        "invitations": [
+            battle_arena_payload(item.arena, user) for item in invitations
+        ],
+        "active": [
+            battle_arena_payload(item.arena, user) for item in current
+        ],
+        "completed": [
+            battle_arena_payload(item.arena, user) for item in completed
+        ],
+    }
+
+
+@router.post("/battles")
+def post_create_battle(request: HttpRequest, payload: BattleCreateIn):
+    try:
+        arena = create_battle_arena(
+            request.auth,
+            payload.model_dump(exclude_unset=True),
+        )
+    except ArenaServiceError as exc:
+        return _service_error_response(exc)
+    return JsonResponse(
+        battle_arena_payload(arena, request.auth, include_feed=True),
+        status=201,
+    )
+
+
+@router.get("/battles/{arena_id}")
+def get_battle(request: HttpRequest, arena_id: int):
+    arena = (
+        BattleArena.objects.filter(
+            pk=arena_id,
+            participants__user=request.auth,
+        )
+        .distinct()
+        .first()
+    )
+    if arena is None:
+        return _error_response(
+            404, "arena_no_encontrada", "No encontramos esa Arena."
+        )
+    if arena.status == BattleArena.Status.ACTIVE:
+        sync_arena_scores(arena)
+        arena.refresh_from_db()
+    return battle_arena_payload(arena, request.auth, include_feed=True)
+
+
+@router.post("/battles/{arena_id}/accept")
+def post_accept_battle(request: HttpRequest, arena_id: int):
+    try:
+        arena = accept_battle_invitation(request.auth, arena_id)
+    except ArenaServiceError as exc:
+        return _service_error_response(exc)
+    return {
+        "message": "Te uniste a la Arena.",
+        "battle": battle_arena_payload(arena, request.auth, include_feed=True),
+    }
+
+
+@router.post("/battles/{arena_id}/decline")
+def post_decline_battle(request: HttpRequest, arena_id: int):
+    try:
+        decline_battle_invitation(request.auth, arena_id)
+    except ArenaServiceError as exc:
+        return _service_error_response(exc)
+    return {"message": "La invitación fue rechazada."}
+
+
+@router.post("/battles/{arena_id}/cancel")
+def post_cancel_battle(request: HttpRequest, arena_id: int):
+    try:
+        cancel_battle_arena(request.auth, arena_id)
+    except ArenaServiceError as exc:
+        return _service_error_response(exc)
+    return {"message": "La Arena se canceló."}
+
+
+@router.post("/battles/{arena_id}/nudge")
+def post_arena_nudge(request: HttpRequest, arena_id: int, payload: ArenaNudgeIn):
+    try:
+        event = send_arena_nudge(
+            request.auth,
+            arena_id,
+            payload.message,
+            payload.target_participant_id,
+        )
+    except ArenaServiceError as exc:
+        return _service_error_response(exc)
+    return JsonResponse(
+        {
+            "message": "El ánimo se envió.",
+            "event": {
+                "id": event.id,
+                "kind": event.kind,
+                "message": event.message,
+                "created_at": event.created_at.isoformat(),
+            },
+        },
+        status=201,
+    )

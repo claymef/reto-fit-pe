@@ -1,0 +1,511 @@
+from datetime import datetime, time, timedelta
+from decimal import Decimal
+
+from django.test import TestCase
+from django.utils import timezone
+from ninja_jwt.tokens import RefreshToken
+
+from accounts.models import Account, Profile
+from arena.models import (
+    ArenaEvent,
+    ArenaParticipant,
+    BattleArena,
+    Friendship,
+    InAppNotification,
+    WarriorProfile,
+)
+from arena.services import sync_arena_scores
+from nutrition.models import FoodReference, Meal, MealItem
+from training.models import ExerciseSession
+
+
+class ArenaBattleTests(TestCase):
+    def setUp(self):
+        self.owner = self._create_user("battle-owner@example.com", "Creadora")
+        self.friend = self._create_user("battle-friend@example.com", "Rival")
+        self.other = self._create_user("battle-other@example.com", "Ajeno")
+        self.friendship = Friendship.objects.create(
+            requester=self.owner,
+            addressee=self.friend,
+            status=Friendship.Status.ACCEPTED,
+        )
+        self.food = FoodReference.objects.create(
+            code="TEST-ARENA-FOOD",
+            name="Alimento de prueba para Arena",
+            group_code="A",
+            group_name="Prueba",
+            calories_kcal=100,
+            protein_g=5,
+            carbs_g=10,
+            fat_g=2,
+            source_citation="Fixture de pruebas",
+        )
+        self._authenticate(self.owner)
+
+    def _create_user(self, email, full_name):
+        user = Account.objects.create(email=email)
+        user.set_unusable_password()
+        user.save(update_fields=["password"])
+        Profile.objects.create(
+            user=user,
+            full_name=full_name,
+            daily_calorie_goal_kcal=2000,
+            current_weight_kg=75,
+            is_complete=True,
+        )
+        return user
+
+    def _authenticate(self, user):
+        self.client.defaults["HTTP_AUTHORIZATION"] = (
+            f"Bearer {RefreshToken.for_user(user).access_token}"
+        )
+
+    def _post_battle(self, **overrides):
+        payload = {
+            "title": "Reto de prueba",
+            "mode": "DUEL_1V1",
+            "metric": "ACTIVE_KCAL",
+            "duration_days": 7,
+            "friendship_ids": [self.friendship.id],
+        }
+        payload.update(overrides)
+        return self.client.post(
+            "/api/v1/arena/battles",
+            data=payload,
+            content_type="application/json",
+        )
+
+    def _create_active_arena(
+        self,
+        metric,
+        *,
+        mode=BattleArena.Mode.COLISEUM_GROUP,
+        ends_at=None,
+        boss_target_points=0,
+    ):
+        today = timezone.localdate()
+        starts_at = today - timedelta(days=3)
+        arena = BattleArena.objects.create(
+            title="Arena de prueba",
+            creator=self.owner,
+            mode=mode,
+            metric=metric,
+            status=BattleArena.Status.ACTIVE,
+            duration_days=7,
+            starts_at=starts_at,
+            ends_at=ends_at or today,
+            boss_archetype=(
+                BattleArena.BossArchetype.COLOSSUS
+                if mode == BattleArena.Mode.COOP_BOSS
+                else None
+            ),
+            boss_target_points=boss_target_points,
+        )
+        joined_at = timezone.make_aware(datetime.combine(starts_at, time.min))
+        for user in (self.owner, self.friend):
+            ArenaParticipant.objects.create(
+                arena=arena,
+                user=user,
+                status=ArenaParticipant.Status.JOINED,
+                joined_at=joined_at,
+            )
+        return arena
+
+    def _exercise(
+        self,
+        user,
+        activity_date,
+        kcal,
+        minutes=30,
+    ):
+        return ExerciseSession.objects.create(
+            owner=user,
+            date=activity_date,
+            kind=ExerciseSession.Kind.CARDIO,
+            duration_minutes=minutes,
+            estimated_kcal=kcal,
+        )
+
+    def _meal(self, user, activity_date, kcal):
+        meal = Meal.objects.create(
+            owner=user,
+            date=activity_date,
+            category=Meal.Category.BREAKFAST,
+        )
+        return MealItem.objects.create(
+            meal=meal,
+            food=self.food,
+            grams=100,
+            kcal_total=kcal,
+            protein_total_g=5,
+            carbohydrate_total_g=10,
+            fat_total_g=2,
+        )
+
+    def test_duel_stays_pending_until_acceptance_then_starts_and_notifies(self):
+        created = self._post_battle()
+        self.assertEqual(created.status_code, 201, created.content)
+        arena_id = created.json()["id"]
+        arena = BattleArena.objects.get(pk=arena_id)
+        self.assertEqual(arena.status, BattleArena.Status.PENDING)
+        self.assertIsNone(arena.starts_at)
+        self.assertEqual(
+            InAppNotification.objects.filter(
+                recipient=self.friend,
+                kind=InAppNotification.Kind.CHALLENGE_INVITE,
+                payload__arena_id=arena.id,
+            ).count(),
+            1,
+        )
+        creator_lists = self.client.get("/api/v1/arena/battles").json()
+        self.assertIn(arena.id, [item["id"] for item in creator_lists["active"]])
+
+        self._authenticate(self.friend)
+        invitation_lists = self.client.get("/api/v1/arena/battles").json()
+        self.assertIn(arena.id, [item["id"] for item in invitation_lists["invitations"]])
+        accepted = self.client.post(f"/api/v1/arena/battles/{arena.id}/accept")
+        self.assertEqual(accepted.status_code, 200, accepted.content)
+        arena.refresh_from_db()
+        self.assertEqual(arena.status, BattleArena.Status.ACTIVE)
+        self.assertEqual(arena.starts_at, timezone.localdate())
+        self.assertEqual(
+            arena.ends_at,
+            timezone.localdate() + timedelta(days=arena.duration_days - 1),
+        )
+        self.assertEqual(
+            InAppNotification.objects.filter(
+                recipient__in=[self.owner, self.friend],
+                kind=InAppNotification.Kind.ARENA_STARTED,
+            ).count(),
+            2,
+        )
+        self.assertTrue(
+            ArenaEvent.objects.filter(
+                arena=arena, kind=ArenaEvent.Kind.ARENA_STARTED
+            ).exists()
+        )
+        joined_lists = self.client.get("/api/v1/arena/battles").json()
+        self.assertIn(arena.id, [item["id"] for item in joined_lists["active"]])
+
+        self._authenticate(self.owner)
+        cannot_cancel = self.client.post(f"/api/v1/arena/battles/{arena.id}/cancel")
+        self.assertEqual(cannot_cancel.status_code, 409)
+
+    def test_group_and_coop_start_immediately_with_suggested_boss_target(self):
+        group = self._post_battle(
+            mode=BattleArena.Mode.COLISEUM_GROUP,
+            metric=BattleArena.Metric.WORKOUT_MINUTES,
+        )
+        self.assertEqual(group.status_code, 201, group.content)
+        group_arena = BattleArena.objects.get(pk=group.json()["id"])
+        self.assertEqual(group_arena.status, BattleArena.Status.ACTIVE)
+        self.assertEqual(group_arena.starts_at, timezone.localdate())
+        self.assertEqual(group_arena.ends_at, timezone.localdate() + timedelta(days=6))
+
+        coop = self._post_battle(
+            title="Jefe cooperativo",
+            mode=BattleArena.Mode.COOP_BOSS,
+            metric=BattleArena.Metric.CONSISTENCY_DAYS,
+            duration_days=3,
+            boss_archetype="SPHINX",
+            boss_target_points=0,
+        )
+        self.assertEqual(coop.status_code, 201, coop.content)
+        boss_arena = BattleArena.objects.get(pk=coop.json()["id"])
+        self.assertEqual(boss_arena.status, BattleArena.Status.ACTIVE)
+        self.assertEqual(boss_arena.boss_target_points, 420)
+        self.assertEqual(
+            boss_arena.participants.get(user=self.friend).status,
+            ArenaParticipant.Status.INVITED,
+        )
+        self.assertTrue(
+            ArenaEvent.objects.filter(
+                arena=boss_arena, kind=ArenaEvent.Kind.ARENA_STARTED
+            ).exists()
+        )
+        self._authenticate(self.friend)
+        accepted = self.client.post(f"/api/v1/arena/battles/{boss_arena.id}/accept")
+        self.assertEqual(accepted.status_code, 200, accepted.content)
+        joined_participant = boss_arena.participants.get(user=self.friend)
+        self.assertEqual(joined_participant.status, ArenaParticipant.Status.JOINED)
+        self.assertIsNotNone(joined_participant.joined_at)
+        self.assertTrue(
+            ArenaEvent.objects.filter(
+                arena=boss_arena, kind=ArenaEvent.Kind.PLAYER_JOINED
+            ).exists()
+        )
+
+        self._authenticate(self.owner)
+        cancelled = self.client.post(
+            f"/api/v1/arena/battles/{group_arena.id}/cancel"
+        )
+        self.assertEqual(cancelled.status_code, 200, cancelled.content)
+        group_arena.refresh_from_db()
+        self.assertEqual(group_arena.status, BattleArena.Status.CANCELLED)
+
+    def test_pending_invitation_can_be_declined_and_creator_can_cancel_duel(self):
+        created = self._post_battle()
+        arena_id = created.json()["id"]
+        self._authenticate(self.friend)
+        declined = self.client.post(f"/api/v1/arena/battles/{arena_id}/decline")
+        self.assertEqual(declined.status_code, 200, declined.content)
+        self.assertEqual(
+            ArenaParticipant.objects.get(arena_id=arena_id, user=self.friend).status,
+            ArenaParticipant.Status.DECLINED,
+        )
+
+        self._authenticate(self.owner)
+        cancelled = self.client.post(f"/api/v1/arena/battles/{arena_id}/cancel")
+        self.assertEqual(cancelled.status_code, 200, cancelled.content)
+        self.assertEqual(
+            BattleArena.objects.get(pk=arena_id).status,
+            BattleArena.Status.CANCELLED,
+        )
+
+    def test_only_accepted_friends_can_be_invited_and_battles_are_private(self):
+        pending = Friendship.objects.create(
+            requester=self.owner,
+            addressee=self.other,
+            status=Friendship.Status.PENDING,
+        )
+        invalid_invitation = self._post_battle(friendship_ids=[pending.id])
+        self.assertEqual(invalid_invitation.status_code, 400)
+        self.assertEqual(
+            invalid_invitation.json()["error"]["code"],
+            "amigo_no_aceptado",
+        )
+
+        created = self._post_battle()
+        arena_id = created.json()["id"]
+        self._authenticate(self.other)
+        self.assertEqual(
+            self.client.get(f"/api/v1/arena/battles/{arena_id}").status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.post(f"/api/v1/arena/battles/{arena_id}/accept").status_code,
+            404,
+        )
+
+    def test_active_kcal_and_workout_minutes_use_only_in_range_records(self):
+        today = timezone.localdate()
+        arena = self._create_active_arena(BattleArena.Metric.ACTIVE_KCAL)
+        start = arena.starts_at
+        self._exercise(self.owner, start - timedelta(days=1), 900, 90)
+        self._exercise(self.owner, start + timedelta(days=1), 120, 25)
+        self._exercise(self.owner, today, 230, 40)
+        self._exercise(self.owner, today + timedelta(days=1), 800, 80)
+        sync_arena_scores(arena)
+        owner_participant = arena.participants.get(user=self.owner)
+        self.assertEqual(owner_participant.score, 350)
+
+        ExerciseSession.objects.filter(owner=self.owner).delete()
+        minutes_arena = self._create_active_arena(
+            BattleArena.Metric.WORKOUT_MINUTES
+        )
+        self._exercise(self.owner, start + timedelta(days=1), 20, Decimal("12.5"))
+        self._exercise(self.owner, today, 30, Decimal("30"))
+        self._exercise(self.owner, today + timedelta(days=1), 500, 300)
+        sync_arena_scores(minutes_arena)
+        self.assertEqual(
+            minutes_arena.participants.get(user=self.owner).score,
+            42.5,
+        )
+
+    def test_invited_player_starts_scoring_at_acceptance_time(self):
+        arena = self._create_active_arena(BattleArena.Metric.ACTIVE_KCAL)
+        participant = arena.participants.get(user=self.owner)
+        exercise = self._exercise(self.owner, timezone.localdate(), 125)
+        participant.joined_at = exercise.created_at + timedelta(seconds=1)
+        participant.save(update_fields=["joined_at"])
+
+        sync_arena_scores(arena)
+        participant.refresh_from_db()
+        self.assertEqual(participant.score, 0)
+
+        participant.joined_at = exercise.created_at - timedelta(seconds=1)
+        participant.save(update_fields=["joined_at"])
+        sync_arena_scores(arena)
+        participant.refresh_from_db()
+        self.assertEqual(participant.score, 125)
+
+    def test_calorie_precision_floor_and_consistency_unique_days(self):
+        today = timezone.localdate()
+        precision_arena = self._create_active_arena(
+            BattleArena.Metric.CALORIE_PRECISION
+        )
+        self.owner.profile.daily_calorie_goal_kcal = 1250
+        self.owner.profile.save(update_fields=["daily_calorie_goal_kcal"])
+        start = precision_arena.starts_at
+        self._meal(self.owner, start, 1130)
+        self._meal(self.owner, start + timedelta(days=1), 1250)
+        self._meal(self.owner, start + timedelta(days=2), Decimal("1437.5"))
+        self._meal(self.owner, start + timedelta(days=3), 1199)
+        self._meal(self.owner, today + timedelta(days=1), 1250)
+        sync_arena_scores(precision_arena)
+        self.assertEqual(
+            precision_arena.participants.get(user=self.owner).score,
+            150,
+        )
+
+        Meal.objects.filter(owner=self.owner).delete()
+        ExerciseSession.objects.filter(owner=self.owner).delete()
+        consistency_arena = self._create_active_arena(
+            BattleArena.Metric.CONSISTENCY_DAYS
+        )
+        start = consistency_arena.starts_at
+        self._meal(self.owner, start, 1500)
+        self._meal(self.owner, start + timedelta(days=1), 1600)
+        self._exercise(self.owner, start + timedelta(days=1), 80)
+        self._exercise(self.owner, start + timedelta(days=2), 90)
+        self._meal(self.owner, today + timedelta(days=1), 1700)
+        sync_arena_scores(consistency_arena)
+        participant = consistency_arena.participants.get(user=self.owner)
+        self.assertEqual(participant.score, 300)
+        self.assertEqual(participant.sessions_count, 4)
+
+    def test_overtake_creates_one_event_and_notifies_displaced_leader(self):
+        created = self._post_battle()
+        arena_id = created.json()["id"]
+        self._authenticate(self.friend)
+        self.client.post(f"/api/v1/arena/battles/{arena_id}/accept")
+        arena = BattleArena.objects.get(pk=arena_id)
+        today = timezone.localdate()
+        self._exercise(self.friend, today, 100)
+        sync_arena_scores(arena)
+        self._exercise(self.owner, today, 200)
+        sync_arena_scores(arena)
+        sync_arena_scores(arena)
+
+        self.assertEqual(
+            ArenaEvent.objects.filter(
+                arena=arena, kind=ArenaEvent.Kind.OVERTAKE
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            ArenaEvent.objects.filter(
+                arena=arena, kind=ArenaEvent.Kind.PROGRESS_UPDATE
+            ).count(),
+            2,
+        )
+        self.assertEqual(
+            InAppNotification.objects.filter(
+                recipient=self.friend,
+                kind=InAppNotification.Kind.ARENA_OVERTAKE,
+            ).count(),
+            1,
+        )
+
+    def test_nudge_notifies_target_and_returns_cooldown_minutes(self):
+        created = self._post_battle()
+        arena_id = created.json()["id"]
+        self._authenticate(self.friend)
+        self.client.post(f"/api/v1/arena/battles/{arena_id}/accept")
+        friend_participant = ArenaParticipant.objects.get(
+            arena_id=arena_id, user=self.friend
+        )
+        self._authenticate(self.owner)
+        payload = {
+            "message": "¡Buen ritmo, guerrero! Sigue así",
+            "target_participant_id": friend_participant.id,
+        }
+        sent = self.client.post(
+            f"/api/v1/arena/battles/{arena_id}/nudge",
+            data=payload,
+            content_type="application/json",
+        )
+        self.assertEqual(sent.status_code, 201, sent.content)
+        self.assertEqual(
+            ArenaEvent.objects.filter(
+                arena_id=arena_id, kind=ArenaEvent.Kind.NUDGE
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            InAppNotification.objects.filter(
+                recipient=self.friend,
+                kind=InAppNotification.Kind.ARENA_NUDGE,
+                payload__arena_id=arena_id,
+            ).count(),
+            1,
+        )
+        cooldown = self.client.post(
+            f"/api/v1/arena/battles/{arena_id}/nudge",
+            data=payload,
+            content_type="application/json",
+        )
+        self.assertEqual(cooldown.status_code, 429)
+        self.assertEqual(cooldown.json()["error"]["code"], "nudge_enfriamiento")
+        self.assertIn("min.", cooldown.json()["error"]["message"])
+
+    def test_expired_arena_awards_winner_xp_once(self):
+        today = timezone.localdate()
+        arena = self._create_active_arena(
+            BattleArena.Metric.ACTIVE_KCAL,
+            mode=BattleArena.Mode.DUEL_1V1,
+            ends_at=today - timedelta(days=1),
+        )
+        activity_date = today - timedelta(days=2)
+        self._exercise(self.owner, activity_date, 200)
+        self._exercise(self.friend, activity_date, 100)
+
+        sync_arena_scores(arena)
+        sync_arena_scores(arena)
+        arena.refresh_from_db()
+        owner_warrior = WarriorProfile.objects.get(user=self.owner)
+        friend_warrior = WarriorProfile.objects.get(user=self.friend)
+        self.assertEqual(arena.status, BattleArena.Status.COMPLETED)
+        self.assertTrue(arena.rewards_granted)
+        self.assertEqual(owner_warrior.xp, 150)
+        self.assertEqual(owner_warrior.wins_count, 1)
+        self.assertEqual(friend_warrior.xp, 60)
+        self.assertEqual(
+            ArenaEvent.objects.filter(
+                arena=arena, kind=ArenaEvent.Kind.ARENA_FINISHED
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            InAppNotification.objects.filter(
+                kind=InAppNotification.Kind.ARENA_FINISHED,
+                payload__arena_id=arena.id,
+            ).count(),
+            2,
+        )
+
+    def test_coop_boss_defeat_completes_and_rewards_joined_squad(self):
+        created = self._post_battle(
+            title="Derrota al Coloso",
+            mode=BattleArena.Mode.COOP_BOSS,
+            boss_archetype="COLOSSUS",
+            boss_target_points=100,
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        arena_id = created.json()["id"]
+        self._authenticate(self.friend)
+        accepted = self.client.post(f"/api/v1/arena/battles/{arena_id}/accept")
+        self.assertEqual(accepted.status_code, 200, accepted.content)
+
+        today = timezone.localdate()
+        self._exercise(self.owner, today, 70)
+        self._exercise(self.friend, today, 40)
+        arena = BattleArena.objects.get(pk=arena_id)
+        sync_arena_scores(arena)
+        arena.refresh_from_db()
+
+        self.assertEqual(arena.status, BattleArena.Status.COMPLETED)
+        self.assertTrue(arena.rewards_granted)
+        self.assertEqual(
+            ArenaEvent.objects.filter(
+                arena=arena, kind=ArenaEvent.Kind.BOSS_MILESTONE
+            ).count(),
+            2,
+        )
+        for user in (self.owner, self.friend):
+            warrior = WarriorProfile.objects.get(user=user)
+            participant = ArenaParticipant.objects.get(arena=arena, user=user)
+            self.assertEqual(warrior.xp, 180)
+            self.assertEqual(warrior.wins_count, 1)
+            self.assertTrue(participant.is_winner)
+            self.assertEqual(participant.xp_earned, 180)

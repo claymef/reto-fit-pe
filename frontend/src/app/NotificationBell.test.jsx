@@ -38,7 +38,7 @@ describe('NotificationBell', () => {
       kind: 'ARENA_NUDGE',
       title: 'Sigue avanzando',
       body: 'Tu constancia suma.',
-      payload: {},
+      payload: { arena_id: 77 },
       is_read: false,
       created_at: '2027-01-01T09:00:00Z',
     }]
@@ -128,5 +128,19 @@ describe('NotificationBell', () => {
         delete document.visibilityState
       }
     }
+  })
+
+  it('marks arena notifications as read and opens their battle directly', async () => {
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <NotificationBell />
+        <CurrentPath />
+      </MemoryRouter>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Notificaciones, 2 sin leer' }))
+    fireEvent.click(await screen.findByRole('link', { name: 'Sigue avanzando' }))
+
+    expect(screen.getByTestId('current-path')).toHaveTextContent('/arena?battle=77')
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/arena/notifications/18/read'))
   })
 })
