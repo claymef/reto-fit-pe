@@ -17,7 +17,7 @@ export function RegisterForm() {
     setIsSubmitting(true)
     try {
       await register(values)
-      navigate('/perfil', { replace: true })
+      navigate('/profile', { replace: true })
     } catch (requestError) {
       setError(requestError.message)
     } finally {

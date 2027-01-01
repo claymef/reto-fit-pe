@@ -18,10 +18,11 @@ function localDate() {
   return new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
 
-export function MealForm({ initialMeal = null, initialTab = 'ingredients', onSaved, onCancel }) {
+export function MealForm({ initialMeal = null, initialTab = 'ingredients', activeTab, onTabChange, onSaved, onCancel }) {
   const [date, setDate] = useState(() => initialMeal?.date || localDate())
   const [category, setCategory] = useState(() => initialMeal?.category || 'Desayuno')
-  const [tab, setTab] = useState(initialTab)
+  const [uncontrolledTab, setUncontrolledTab] = useState(initialTab)
+  const tab = activeTab ?? uncontrolledTab
   const [items, setItems] = useState(() => initialMeal?.items.map((item) => ({
     food: item.food,
     food_id: item.food.id,
@@ -31,6 +32,10 @@ export function MealForm({ initialMeal = null, initialTab = 'ingredients', onSav
   const [error, setError] = useState('')
   const [isSaving, setIsSaving] = useState(false)
 
+  function selectTab(nextTab) {
+    if (activeTab == null) setUncontrolledTab(nextTab)
+    onTabChange?.(nextTab)
+  }
   function addFood(food) {
     const isPrepared = Boolean(food.is_prepared_dish)
     setItems((current) => [...current, {
@@ -160,7 +165,7 @@ export function MealForm({ initialMeal = null, initialTab = 'ingredients', onSav
             role="tab"
             aria-selected={tab === item.id}
             key={item.id}
-            onClick={() => setTab(item.id)}
+            onClick={() => selectTab(item.id)}
             className={`segmented-tab rounded-xl px-3 py-2 text-xs font-semibold ${tab === item.id ? 'active bg-[#176b49] text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'}`}
           >
             {item.label}

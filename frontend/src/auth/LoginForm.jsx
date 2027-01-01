@@ -17,7 +17,7 @@ export function LoginForm() {
     setIsSubmitting(true)
     try {
       await login(values)
-      navigate('/dashboard', { replace: true })
+      navigate('/', { replace: true })
     } catch (requestError) {
       setError(requestError.message)
     } finally {

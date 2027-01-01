@@ -186,9 +186,9 @@ export function AssistantChat() {
   const selectedSession = sessions.find((session) => session.id === selectedSessionId)
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-5 sm:px-8 sm:py-8">
+    <main className="assistant-page mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-5 sm:px-8 sm:py-8">
       <header className="page-brand-header mb-6 flex items-center justify-between gap-3">
-        <Link to="/dashboard" className="flex items-center gap-3">
+        <Link to="/" className="flex items-center gap-3">
           <span className="grid size-11 place-items-center rounded-2xl bg-[#176b49] text-white"><Activity size={21} /></span>
           <span><span className="block text-base font-bold text-stone-900">RetoFit PE</span><span className="block text-xs text-stone-500">Asistente personal</span></span>
         </Link>
@@ -196,18 +196,18 @@ export function AssistantChat() {
           <button type="button" onClick={() => setIsSidebarOpen((open) => !open)} aria-label="Menú de conversaciones" aria-expanded={isSidebarOpen} className="grid size-10 place-items-center rounded-xl border border-stone-200 bg-white text-stone-600 lg:hidden">
             {isSidebarOpen ? <X size={17} /> : <Menu size={17} />}
           </button>
-          <Link to="/dashboard" className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm text-stone-600"><ArrowLeft size={16} /> Panel diario</Link>
+          <Link to="/" className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm text-stone-600"><ArrowLeft size={16} /> Panel diario</Link>
         </div>
       </header>
 
-      <section className="mb-5 rounded-[1.75rem] bg-[#174b36] p-5 text-white sm:p-7">
+      <section className="assistant-intro mb-5 rounded-[1.75rem] bg-[#174b36] p-5 text-white sm:p-7">
         <p className="text-xs font-bold uppercase tracking-[0.17em] text-lime-200">Ideas para tu día</p>
         <h1 className="mt-2 text-2xl font-semibold sm:text-3xl">Conversemos sobre tu progreso</h1>
         <p className="mt-2 text-sm text-white/75">Las respuestas usan tu perfil, alergias, rutina y resumen de hoy.</p>
       </section>
 
-      <div className="grid flex-1 gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
-        <aside aria-label="Historial de conversaciones" className={`${isSidebarOpen ? 'block' : 'hidden'} rounded-[1.5rem] border border-stone-100 bg-white p-3 shadow-sm lg:block`}>
+      <div className="assistant-layout grid flex-1 gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
+        <aside aria-label="Historial de conversaciones" className={`assistant-history ${isSidebarOpen ? 'block' : 'hidden'} rounded-[1.5rem] border border-stone-100 bg-white p-3 shadow-sm lg:block`}>
           <div className="mb-3 flex items-center justify-between gap-2 px-1">
             <h2 className="text-sm font-semibold text-stone-800">Tus conversaciones</h2>
             <button type="button" onClick={handleCreateSession} disabled={isCreatingSession || isLoadingSessions || isSending} aria-label="Nuevo chat" className="inline-flex items-center gap-1.5 rounded-lg bg-[#176b49] px-2.5 py-2 text-xs font-semibold text-white disabled:opacity-50">
@@ -243,7 +243,7 @@ export function AssistantChat() {
           )}
         </aside>
 
-        <section aria-label="Conversación con el asistente" className="flex min-h-[32rem] flex-col rounded-[1.5rem] border border-stone-100 bg-white p-4 shadow-sm sm:p-6">
+        <section aria-label="Conversación con el asistente" className="assistant-thread flex min-h-[32rem] flex-col rounded-[1.5rem] border border-stone-100 bg-white p-4 shadow-sm sm:p-6">
           <div className="mb-3 flex items-center gap-3 border-b border-stone-100 pb-3">
             <button type="button" onClick={() => setIsSidebarOpen((open) => !open)} aria-label={isSidebarOpen ? 'Cerrar conversaciones' : 'Abrir conversaciones'} aria-expanded={isSidebarOpen} className="grid size-9 shrink-0 place-items-center rounded-xl border border-stone-200 text-stone-500 lg:hidden">
               {isSidebarOpen ? <X size={16} /> : <Menu size={16} />}
@@ -253,7 +253,7 @@ export function AssistantChat() {
               <p className="mt-1 text-xs text-stone-500">Tu historial solo es visible para tu cuenta.</p>
             </div>
           </div>
-          <div aria-live="polite" className="flex-1 space-y-4">
+          <div aria-live="polite" className="assistant-messages space-y-4">
             {isLoadingMessages && <p role="status" className="text-sm text-stone-500">Cargando conversación…</p>}
             {!isLoadingMessages && messages.length === 0 && (
               <div className="grid min-h-48 place-items-center text-center">

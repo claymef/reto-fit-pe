@@ -7,8 +7,18 @@ import { ProfileForm } from '../features/profile/ProfileForm'
 import { DailyDashboard } from '../features/dashboard/DailyDashboard'
 import { ProtectedRoute } from './ProtectedRoute'
 
+const NutritionPage = lazy(() => import('../features/meals/NutritionPage').then((module) => ({ default: module.NutritionPage })))
+const TrainingPage = lazy(() => import('../features/training/TrainingPage').then((module) => ({ default: module.TrainingPage })))
 const ProgressPage = lazy(() => import('../features/progress/ProgressPage').then((module) => ({ default: module.ProgressPage })))
 const AssistantChat = lazy(() => import('../features/assistant/AssistantChat').then((module) => ({ default: module.AssistantChat })))
+
+function RouteLoading({ label }) {
+  return (
+    <main className="route-loading" role="status" aria-label={`Cargando ${label}`}>
+      <div className="skeleton skeleton-block" />
+    </main>
+  )
+}
 
 export function AppRoutes() {
   const { isAuthenticated, isLoading, error, profile } = useAuth()
@@ -35,14 +45,14 @@ export function AppRoutes() {
     <Routes>
       <Route
         path="/ingresar"
-        element={isAuthenticated ? <Navigate to="/perfil" replace /> : <LoginForm />}
+        element={isAuthenticated ? <Navigate to="/profile" replace /> : <LoginForm />}
       />
       <Route
         path="/crear-cuenta"
-        element={isAuthenticated ? <Navigate to="/perfil" replace /> : <RegisterForm />}
+        element={isAuthenticated ? <Navigate to="/profile" replace /> : <RegisterForm />}
       />
       <Route
-        path="/dashboard"
+        path="/"
         element={
           <ProtectedRoute>
             <DailyDashboard />
@@ -50,34 +60,58 @@ export function AppRoutes() {
         }
       />
       <Route
-        path="/perfil"
+        path="/nutrition"
         element={
           <ProtectedRoute>
-            <ProfileForm profile={profile} />
+            <Suspense fallback={<RouteLoading label="nutrición" />}>
+              <NutritionPage />
+            </Suspense>
           </ProtectedRoute>
         }
       />
       <Route
-        path="/progreso"
+        path="/training"
         element={
           <ProtectedRoute>
-            <Suspense fallback={<main className="grid min-h-screen place-items-center" role="status" aria-label="Cargando progreso"><div className="skeleton skeleton-block w-full max-w-2xl" /></main>}>
+            <Suspense fallback={<RouteLoading label="entrenamiento" />}>
+              <TrainingPage />
+            </Suspense>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/progress"
+        element={
+          <ProtectedRoute>
+            <Suspense fallback={<RouteLoading label="progreso" />}>
               <ProgressPage />
             </Suspense>
           </ProtectedRoute>
         }
       />
       <Route
-        path="/asistente"
+        path="/assistant"
         element={
           <ProtectedRoute>
-            <Suspense fallback={<main className="grid min-h-screen place-items-center" role="status" aria-label="Cargando asistente"><div className="skeleton skeleton-block w-full max-w-2xl" /></main>}>
+            <Suspense fallback={<RouteLoading label="asistente" />}>
               <AssistantChat />
             </Suspense>
           </ProtectedRoute>
         }
       />
-      <Route path="*" element={<Navigate to={isAuthenticated ? '/dashboard' : '/ingresar'} replace />} />
+      <Route
+        path="/profile"
+        element={
+          <ProtectedRoute>
+            <ProfileForm profile={profile} />
+          </ProtectedRoute>
+        }
+      />
+      <Route path="/dashboard" element={<Navigate to="/" replace />} />
+      <Route path="/perfil" element={<Navigate to="/profile" replace />} />
+      <Route path="/progreso" element={<Navigate to="/progress" replace />} />
+      <Route path="/asistente" element={<Navigate to="/assistant" replace />} />
+      <Route path="*" element={<Navigate to={isAuthenticated ? '/' : '/ingresar'} replace />} />
     </Routes>
   )
 }

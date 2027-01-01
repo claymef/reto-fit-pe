@@ -1,19 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
-  Bike,
   Barcode,
+  Bike,
   Bot,
   Dumbbell,
   Flame,
-  Pencil,
   Salad,
-  Trash2,
 } from 'lucide-react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import api from '../../api/client'
 import { useAuth } from '../../auth/useAuth'
-import { ExerciseForm } from '../training/ExerciseForm'
-import { MealForm } from '../meals/MealForm'
 import { MacroProgress } from './MacroProgress'
 
 const numberFormat = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 0 })
@@ -172,33 +168,20 @@ function mealOrigin(meal) {
   return { label: 'TPCA', tone: '' }
 }
 
-function DailyFeed({ meals, exercises, onEditMeal, onChanged, id }) {
-  const [error, setError] = useState('')
+function DailyFeed({ meals, exercises }) {
   const entries = [
     ...meals.map((meal) => ({ kind: 'meal', time: meal.eaten_at || meal.created_at, meal })),
     ...exercises.map((exercise) => ({ kind: 'exercise', time: exercise.created_at, exercise })),
   ].sort((first, second) => new Date(second.time) - new Date(first.time))
+  const recentEntries = entries.slice(0, 5)
 
-  async function removeEntry(entry) {
-    const isMeal = entry.kind === 'meal'
-    const target = isMeal ? entry.meal : entry.exercise
-    setError('')
-    try {
-      await api.delete(isMeal ? `/nutrition/meals/${target.id}` : `/exercises/${target.id}`)
-      onChanged()
-    } catch (requestError) {
-      setError(requestError.response?.data?.error?.message || 'No se pudo eliminar el registro. Inténtalo nuevamente.')
-    }
-  }
-
-  if (!entries.length) {
-    return <p id={id} className="rounded-xl border border-dashed border-slate-700 px-4 py-8 text-center text-xs text-stone-500">Todavía no hay actividad registrada para este día.</p>
+  if (!recentEntries.length) {
+    return <p className="rounded-xl border border-dashed border-slate-700 px-4 py-8 text-center text-xs text-stone-500">Todavía no hay actividad registrada para este día.</p>
   }
 
   return (
-    <div className="daily-feed" id={id}>
-      {error && <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</p>}
-      {entries.map((entry) => {
+    <div className="daily-feed">
+      {recentEntries.map((entry) => {
         if (entry.kind === 'meal') {
           const meal = entry.meal
           const kcal = meal.items.reduce((sum, item) => sum + item.kcal_total, 0)
@@ -214,10 +197,6 @@ function DailyFeed({ meals, exercises, onEditMeal, onChanged, id }) {
                   <span className="feed-badge">{meal.category}</span>
                 </div>
                 <p className="feed-entry-detail">{foods} · {numberFormat.format(kcal)} kcal</p>
-              </div>
-              <div className="feed-entry-actions">
-                <button type="button" className="feed-action" aria-label={`Editar ${meal.category}`} onClick={() => onEditMeal(meal)}><Pencil size={14} /></button>
-                <button type="button" className="feed-action danger" aria-label={`Eliminar ${meal.category}`} onClick={() => removeEntry(entry)}><Trash2 size={14} /></button>
               </div>
             </article>
           )
@@ -241,9 +220,6 @@ function DailyFeed({ meals, exercises, onEditMeal, onChanged, id }) {
               </div>
               <p className="feed-entry-detail">{detail} · {exercise.estimated_kcal == null ? 'Sin estimación' : `${numberFormat.format(exercise.estimated_kcal)} kcal`}</p>
             </div>
-            <div className="feed-entry-actions">
-              <button type="button" className="feed-action danger" aria-label="Eliminar ejercicio" onClick={() => removeEntry(entry)}><Trash2 size={14} /></button>
-            </div>
           </article>
         )
       })}
@@ -253,17 +229,12 @@ function DailyFeed({ meals, exercises, onEditMeal, onChanged, id }) {
 
 export function DailyDashboard() {
   const { profile } = useAuth()
-  const { hash } = useLocation()
   const [date, setDate] = useState(localDate)
   const [summary, setSummary] = useState(null)
   const [meals, setMeals] = useState([])
   const [exercises, setExercises] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
-  const [mealEditor, setMealEditor] = useState(false)
-  const [mealTab, setMealTab] = useState('ingredients')
-  const [editingMeal, setEditingMeal] = useState(null)
-  const [exerciseEditor, setExerciseEditor] = useState(false)
 
   const loadDay = useCallback(async () => {
     setIsLoading(true)
@@ -288,21 +259,6 @@ export function DailyDashboard() {
     const timer = window.setTimeout(loadDay, 0)
     return () => window.clearTimeout(timer)
   }, [loadDay])
-
-  useEffect(() => {
-    if (!hash) return
-    const timer = window.setTimeout(() => {
-      document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }, 80)
-    return () => window.clearTimeout(timer)
-  }, [hash])
-
-  function handleMealSaved(savedMeal) {
-    setMealEditor(false)
-    setEditingMeal(null)
-    if (savedMeal.date === date) loadDay()
-    else setDate(savedMeal.date)
-  }
 
   const remaining = summary?.remaining_kcal
   const remainingText = remaining == null
@@ -385,16 +341,16 @@ export function DailyDashboard() {
               <div><span className="card-kicker">Sin fricción</span><h2 className="card-title" id="quick-actions-title">Acciones rápidas</h2></div>
             </div>
             <div className="quick-action-list">
-              <button type="button" className="quick-action" onClick={() => { setEditingMeal(null); setMealTab('packaged'); setMealEditor(true) }}>
+              <Link className="quick-action" to="/nutrition?tab=packaged">
                 <span className="quick-action-icon"><Barcode size={17} /></span><span className="quick-action-text">Escanear código<span className="quick-action-hint">Productos empaquetados</span></span>
-              </button>
-              <button type="button" className="quick-action" onClick={() => { setEditingMeal(null); setMealTab('ingredients'); setMealEditor(true) }}>
+              </Link>
+              <Link className="quick-action" to="/nutrition?tab=ingredients">
                 <span className="quick-action-icon"><Salad size={17} /></span><span className="quick-action-text">Registrar comida<span className="quick-action-hint">Alimentos o recetas</span></span>
-              </button>
-              <button type="button" className="quick-action" onClick={() => setExerciseEditor(true)}>
+              </Link>
+              <Link className="quick-action" to="/training">
                 <span className="quick-action-icon"><Dumbbell size={17} /></span><span className="quick-action-text">Nuevo entrenamiento<span className="quick-action-hint">Fuerza o cardio</span></span>
-              </button>
-              <Link className="quick-action" to="/asistente">
+              </Link>
+              <Link className="quick-action" to="/assistant">
                 <span className="quick-action-icon" style={{ background: 'linear-gradient(135deg,rgba(34,211,238,.17),rgba(129,140,248,.17))', color: 'var(--coach-a)' }}><Bot size={17} /></span><span className="quick-action-text">Preguntar al Coach IA<span className="quick-action-hint">Ideas personalizadas</span></span>
               </Link>
             </div>
@@ -402,30 +358,16 @@ export function DailyDashboard() {
 
           <WeeklyTrend summary={summary} />
 
-          <section className="bento-card bento-feed" id="nutrition" aria-labelledby="feed-title">
+          <section className="bento-card bento-feed" aria-labelledby="feed-title">
             <div className="card-heading">
               <div><span className="card-kicker">Nutrición + movimiento</span><h2 className="card-title" id="feed-title">Feed del día</h2></div>
               <span className="feed-badge">{meals.length + exercises.length} registros</span>
             </div>
-            {(mealEditor || editingMeal) && (
-              <div className="dashboard-editor">
-                <MealForm
-                  key={editingMeal?.id || `new-${mealTab}`}
-                  initialMeal={editingMeal}
-                  initialTab={mealTab}
-                  onSaved={handleMealSaved}
-                  onCancel={() => { setMealEditor(false); setEditingMeal(null) }}
-                />
-              </div>
-            )}
-            {exerciseEditor && <div className="dashboard-editor"><ExerciseForm date={date} currentWeightKg={profile?.current_weight_kg} onSaved={() => { setExerciseEditor(false); loadDay() }} /></div>}
-            <DailyFeed
-              id="training"
-              meals={meals}
-              exercises={exercises}
-              onEditMeal={(meal) => { setEditingMeal(meal); setMealTab('ingredients'); setMealEditor(true) }}
-              onChanged={loadDay}
-            />
+            <DailyFeed meals={meals} exercises={exercises} />
+            <div className="feed-links">
+              <Link to="/nutrition?tab=ingredients">Ver nutrición</Link>
+              <Link to="/training">Ver entrenamientos</Link>
+            </div>
           </section>
         </div>
       )}

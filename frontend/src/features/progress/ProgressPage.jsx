@@ -60,11 +60,11 @@ export function ProgressPage() {
   return (
     <main className="mx-auto min-h-screen max-w-5xl px-4 py-5 sm:px-8 sm:py-8">
       <header className="page-brand-header mb-6 flex items-center justify-between gap-3">
-        <Link to="/dashboard" className="flex items-center gap-3">
+        <Link to="/" className="flex items-center gap-3">
           <span className="grid size-11 place-items-center rounded-2xl bg-[#176b49] text-white"><Activity size={21} /></span>
           <span><span className="block text-base font-bold text-stone-900">RetoFit PE</span><span className="block text-xs text-stone-500">Progreso de peso</span></span>
         </Link>
-        <Link to="/dashboard" className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm text-stone-600"><ArrowLeft size={16} /> Panel diario</Link>
+        <Link to="/" className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm text-stone-600"><ArrowLeft size={16} /> Panel diario</Link>
       </header>
 
       <section className="mb-5 rounded-[1.75rem] bg-[#174b36] p-5 text-white sm:p-7">
