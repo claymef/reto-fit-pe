@@ -9,6 +9,15 @@ from training.models import ExerciseSession
 ZERO = Decimal("0.00")
 
 
+def exercise_calorie_bonus(profile, exercise_kcal):
+    mode = getattr(profile, "exercise_calorie_mode", "FIXED") or "FIXED"
+    if mode == "HALF":
+        return (exercise_kcal * Decimal("0.5")).quantize(Decimal("1"))
+    if mode == "FULL":
+        return exercise_kcal.quantize(Decimal("1"))
+    return ZERO.quantize(Decimal("1"))
+
+
 def daily_summary(owner, selected_date):
     start_date = selected_date - timedelta(days=6)
     consumed = MealItem.objects.filter(
@@ -24,7 +33,14 @@ def daily_summary(owner, selected_date):
         owner=owner, date=selected_date, estimated_kcal__isnull=False
     ).aggregate(total=Sum("estimated_kcal"))["total"] or ZERO
     profile = getattr(owner, "profile", None)
-    calorie_goal = profile.daily_calorie_goal_kcal if profile and profile.is_complete else None
+    base_calorie_goal = profile.daily_calorie_goal_kcal if profile and profile.is_complete else None
+    exercise_mode = getattr(profile, "exercise_calorie_mode", "FIXED") or "FIXED"
+    exercise_bonus = exercise_calorie_bonus(profile, exercise_kcal)
+    effective_calorie_goal = (
+        base_calorie_goal + exercise_bonus
+        if base_calorie_goal is not None
+        else None
+    )
 
     daily_meals = {
         entry["meal__date"]: entry["total"] or ZERO
@@ -77,7 +93,7 @@ def daily_summary(owner, selected_date):
             "date": (start_date + timedelta(days=offset)).isoformat(),
             "consumed_kcal": float(daily_meals.get(start_date + timedelta(days=offset), ZERO)),
             "exercise_kcal": float(daily_exercises.get(start_date + timedelta(days=offset), ZERO)),
-            "goal_kcal": float(calorie_goal) if calorie_goal is not None else None,
+            "goal_kcal": float(effective_calorie_goal) if effective_calorie_goal is not None else None,
         }
         for offset in range(7)
     ]
@@ -95,12 +111,19 @@ def daily_summary(owner, selected_date):
         "date": selected_date.isoformat(),
         "bmr_kcal": float(profile.bmr_kcal) if profile and profile.is_complete else None,
         "base_tdee_kcal": float(profile.base_tdee_kcal) if profile and profile.is_complete else None,
-        "daily_calorie_goal_kcal": float(calorie_goal) if calorie_goal is not None else None,
+        "base_calorie_goal": float(base_calorie_goal) if base_calorie_goal is not None else None,
+        "daily_calorie_goal_kcal": float(effective_calorie_goal) if effective_calorie_goal is not None else None,
+        "effective_calorie_goal": float(effective_calorie_goal) if effective_calorie_goal is not None else None,
+        "exercise_calorie_mode": exercise_mode,
+        "exercise_burned_kcal": float(exercise_kcal),
+        "exercise_bonus_kcal": float(exercise_bonus),
+        "uncompensated_exercise_kcal": float(exercise_kcal - exercise_bonus),
+        "net_calories": float(consumed_kcal - exercise_kcal),
         "consumed_kcal": float(consumed_kcal),
         "exercise_kcal": float(exercise_kcal),
         "remaining_kcal": (
-            float(calorie_goal + exercise_kcal - consumed_kcal)
-            if calorie_goal is not None
+            float(effective_calorie_goal - consumed_kcal)
+            if effective_calorie_goal is not None
             else None
         ),
         "protein": macro_summary(

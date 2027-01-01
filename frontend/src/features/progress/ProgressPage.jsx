@@ -5,6 +5,7 @@ import api from '../../api/client'
 import { useAuth } from '../../auth/useAuth'
 import { WeighInForm } from './WeighInForm'
 import { WeightProgressChart } from './WeightProgressChart'
+import { WeightProjectionEstimator } from './WeightProjectionEstimator'
 
 const weightFormat = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 1 })
 
@@ -15,6 +16,7 @@ export function ProgressPage() {
   const [error, setError] = useState('')
   const [editorOpen, setEditorOpen] = useState(false)
   const [editingWeighIn, setEditingWeighIn] = useState(null)
+  const [projection, setProjection] = useState(null)
 
   const loadWeighIns = useCallback(async () => {
     setError('')
@@ -32,6 +34,12 @@ export function ProgressPage() {
     const timer = window.setTimeout(loadWeighIns, 0)
     return () => window.clearTimeout(timer)
   }, [loadWeighIns])
+
+  useEffect(() => {
+    api.get('/progress/weight-projection')
+      .then(({ data }) => setProjection(data))
+      .catch(() => setProjection(null))
+  }, [weighIns])
 
   async function handleSaved() {
     setEditorOpen(false)
@@ -79,6 +87,7 @@ export function ProgressPage() {
       <div className="grid gap-5 lg:grid-cols-[1.2fr_0.8fr]">
         <div className="space-y-5">
           <WeightProgressChart weighIns={weighIns} goalWeight={profile?.goal_weight_kg} />
+          <WeightProjectionEstimator projection={projection} />
           <section className="rounded-2xl border border-stone-100 bg-white p-4 sm:p-5">
             <h2 className="mb-3 font-semibold text-stone-900">Pesajes registrados</h2>
             {weighIns.length === 0 ? (

@@ -32,10 +32,10 @@ class ProfileCalculationTests(SimpleTestCase):
 
         self.assertEqual(profile.bmr_kcal, Decimal("1748.75"))
         self.assertEqual(profile.base_tdee_kcal, Decimal("2710.56"))
-        self.assertEqual(profile.daily_calorie_goal_kcal, Decimal("1610.56"))
+        self.assertEqual(profile.daily_calorie_goal_kcal, Decimal("1748.75"))
         self.assertEqual(profile.protein_goal_g, Decimal("160.00"))
-        self.assertEqual(profile.fat_goal_g, Decimal("44.74"))
-        self.assertEqual(profile.carbohydrate_goal_g, Decimal("141.98"))
+        self.assertEqual(profile.fat_goal_g, Decimal("48.58"))
+        self.assertEqual(profile.carbohydrate_goal_g, Decimal("167.89"))
         self.assertEqual(
             ACTIVITY_FACTORS,
             {

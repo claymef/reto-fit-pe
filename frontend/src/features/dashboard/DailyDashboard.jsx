@@ -267,7 +267,11 @@ export function DailyDashboard() {
       ? `Has superado tu saldo por ${numberFormat.format(Math.abs(remaining))} kcal.`
       : `Te quedan ${numberFormat.format(remaining)} kcal disponibles hoy.`
   const consumed = summary?.consumed_kcal || 0
-  const goal = summary?.daily_calorie_goal_kcal
+  const goal = summary?.effective_calorie_goal ?? summary?.daily_calorie_goal_kcal
+  const baseGoal = summary?.base_calorie_goal ?? summary?.daily_calorie_goal_kcal
+  const exerciseMode = summary?.exercise_calorie_mode || 'FIXED'
+  const exerciseBonus = summary?.exercise_bonus_kcal ?? 0
+  const uncompensatedExercise = summary?.uncompensated_exercise_kcal ?? summary?.exercise_kcal ?? 0
   const energyMessage = goal == null
     ? 'Completa tu perfil para definir un objetivo de energía personalizado.'
     : consumed === 0
@@ -318,8 +322,15 @@ export function DailyDashboard() {
             </div>
             <div className="hero-stats">
               <div><div className="hero-stat-label">Consumidas</div><div className="hero-stat-value">{numberFormat.format(consumed)} kcal</div></div>
-              <div><div className="hero-stat-label">Entrenamiento</div><div className="hero-stat-value" style={{ color: 'var(--training)' }}>−{numberFormat.format(summary.exercise_kcal)} kcal</div></div>
+              <div><div className="hero-stat-label">Gasto activo</div><div className="hero-stat-value" style={{ color: 'var(--training)' }}>{numberFormat.format(summary.exercise_burned_kcal ?? summary.exercise_kcal)} kcal</div></div>
               <div><div className="hero-stat-label">Meta diaria</div><div className="hero-stat-value">{goal == null ? '—' : `${numberFormat.format(goal)} kcal`}</div></div>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-stone-500" data-testid="exercise-calorie-mode">
+              {exerciseMode === 'FIXED' ? (
+                <span>Gasto activo: +{numberFormat.format(uncompensatedExercise)} kcal · Bonus de déficit · Meta fija {numberFormat.format(baseGoal)} kcal</span>
+              ) : (
+                <span>Meta base {numberFormat.format(baseGoal)} kcal + {numberFormat.format(exerciseBonus)} ejercicio · {exerciseMode === 'HALF' ? '50%' : '100%'}</span>
+              )}
             </div>
           </section>
 

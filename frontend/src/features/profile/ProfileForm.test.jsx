@@ -31,6 +31,7 @@ const profile = {
   fat_goal_g: 44,
   bmr_kcal: 1450,
   base_tdee_kcal: 2000,
+  exercise_calorie_mode: 'FIXED',
 }
 
 describe('ProfileForm', () => {
@@ -52,11 +53,15 @@ describe('ProfileForm', () => {
     expect(screen.getByLabelText('Cuéntanos sobre tu rutina')).toHaveValue(
       'Entrena por las tardes.',
     )
+    expect(screen.getByLabelText('Calorías de ejercicio en meta diaria')).toHaveValue('FIXED')
+    fireEvent.change(screen.getByLabelText('Calorías de ejercicio en meta diaria'), { target: { value: 'HALF' } })
+    expect(screen.getByLabelText('Calorías de ejercicio en meta diaria')).toHaveValue('HALF')
     fireEvent.submit(container.querySelector('form'))
 
     await waitFor(() => expect(mockUpdateProfile).toHaveBeenCalled())
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'No se pudo guardar el perfil. Inténtalo nuevamente.',
     )
+    expect(mockUpdateProfile.mock.calls[0][0].exercise_calorie_mode).toBe('HALF')
   })
 })

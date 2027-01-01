@@ -50,6 +50,7 @@ class ProfileUpdateIn(Schema):
     gym_days_per_week: int = Field(..., ge=0, le=7)
     allergies_restrictions: str = Field("", max_length=2000)
     routine_notes: str = Field("", max_length=4000)
+    exercise_calorie_mode: Literal["FIXED", "HALF", "FULL"] = "FIXED"
 
 
 def _auth_cookies(response, refresh_token):
@@ -84,6 +85,7 @@ def _profile_payload(profile):
         "bmr_kcal": number(profile.bmr_kcal),
         "base_tdee_kcal": number(profile.base_tdee_kcal),
         "daily_calorie_goal_kcal": number(profile.daily_calorie_goal_kcal),
+        "exercise_calorie_mode": profile.exercise_calorie_mode,
         "protein_goal_g": number(profile.protein_goal_g),
         "carbohydrate_goal_g": number(profile.carbohydrate_goal_g),
         "fat_goal_g": number(profile.fat_goal_g),

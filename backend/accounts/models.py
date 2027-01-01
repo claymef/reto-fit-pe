@@ -54,6 +54,11 @@ class Profile(models.Model):
         MODERADO = "moderado", "Moderado"
         INTENSO = "intenso", "Intenso"
 
+    class ExerciseCalorieMode(models.TextChoices):
+        FIXED = "FIXED", "Meta fija"
+        HALF = "HALF", "50% conservador"
+        FULL = "FULL", "100% dinámico"
+
     user = models.OneToOneField(
         "accounts.Account", on_delete=models.CASCADE, related_name="profile"
     )
@@ -100,6 +105,11 @@ class Profile(models.Model):
     )
     daily_calorie_goal_kcal = models.DecimalField(
         max_digits=9, decimal_places=2, null=True, blank=True
+    )
+    exercise_calorie_mode = models.CharField(
+        max_length=6,
+        choices=ExerciseCalorieMode.choices,
+        default=ExerciseCalorieMode.FIXED,
     )
     protein_goal_g = models.DecimalField(
         max_digits=9, decimal_places=2, null=True, blank=True

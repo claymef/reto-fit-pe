@@ -130,7 +130,7 @@ class AssistantContextTests(TestCase):
             '"peso_meta_kg": 65.0',
             '"consumed_kcal": 200.0',
             '"exercise_kcal": 150.0',
-            '"remaining_kcal": 1450.0',
+            '"remaining_kcal": 1300.0',
             '"protein"',
         ):
             self.assertIn(expected, instruction)

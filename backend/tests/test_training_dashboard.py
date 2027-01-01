@@ -74,7 +74,34 @@ class TrainingDashboardTests(TestCase):
         response = self.client.get("/api/v1/dashboard/daily?date=2026-03-10")
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.json()["exercise_kcal"], 274.43)
-        self.assertEqual(response.json()["remaining_kcal"], 1964.43)
+        self.assertEqual(response.json()["remaining_kcal"], 1690)
+        self.assertEqual(response.json()["base_calorie_goal"], 1690)
+        self.assertEqual(response.json()["exercise_calorie_mode"], "FIXED")
+        self.assertEqual(response.json()["exercise_bonus_kcal"], 0)
+        self.assertEqual(response.json()["uncompensated_exercise_kcal"], 274.43)
+        self.assertEqual(response.json()["net_calories"], -274.43)
+
+    def test_half_and_full_exercise_modes_adjust_effective_goal(self):
+        ExerciseSession.objects.create(
+            owner=self.owner,
+            date=date(2026, 3, 10),
+            kind=ExerciseSession.Kind.CARDIO,
+            estimated_kcal=200,
+        )
+        profile = self.owner.profile
+
+        profile.exercise_calorie_mode = "HALF"
+        profile.save(update_fields=["exercise_calorie_mode"])
+        half = self.client.get("/api/v1/dashboard/daily?date=2026-03-10")
+        self.assertEqual(half.json()["exercise_bonus_kcal"], 100)
+        self.assertEqual(half.json()["remaining_kcal"], 1790)
+        self.assertEqual(half.json()["effective_calorie_goal"], 1790)
+
+        profile.exercise_calorie_mode = "FULL"
+        profile.save(update_fields=["exercise_calorie_mode"])
+        full = self.client.get("/api/v1/dashboard/daily?date=2026-03-10")
+        self.assertEqual(full.json()["exercise_bonus_kcal"], 200)
+        self.assertEqual(full.json()["remaining_kcal"], 1890)
 
     def test_dashboard_sums_meals_and_hides_other_users_exercises(self):
         food = FoodReference.objects.create(

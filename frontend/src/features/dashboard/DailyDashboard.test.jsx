@@ -16,6 +16,13 @@ vi.mock('../../auth/useAuth', () => ({
 
 const summary = {
   daily_calorie_goal_kcal: 1800,
+  base_calorie_goal: 1800,
+  effective_calorie_goal: 1800,
+  exercise_calorie_mode: 'FIXED',
+  exercise_burned_kcal: 150,
+  exercise_bonus_kcal: 0,
+  uncompensated_exercise_kcal: 150,
+  net_calories: 550,
   consumed_kcal: 700,
   exercise_kcal: 150,
   remaining_kcal: 1250,
@@ -50,7 +57,7 @@ describe('DailyDashboard', () => {
     await waitFor(() => expect(screen.getByRole('progressbar', { name: 'Proteína' })).toBeInTheDocument())
     expect(screen.getByText('Meta diaria')).toBeInTheDocument()
     expect(screen.getByText('Consumidas')).toBeInTheDocument()
-    expect(screen.getByText('Entrenamiento')).toBeInTheDocument()
+    expect(screen.getByText('Gasto activo')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Balance energético' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Guardar comida/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Guardar ejercicio/ })).not.toBeInTheDocument()

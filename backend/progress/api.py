@@ -6,6 +6,7 @@ from django.http import HttpRequest, JsonResponse
 from django.shortcuts import get_object_or_404
 from ninja import Field, Router, Schema
 
+from accounts.models import Profile
 from progress.models import WeighIn
 from progress.services import (
     create_weigh_in,
@@ -13,6 +14,7 @@ from progress.services import (
     update_weigh_in,
     validate_date_range,
 )
+from progress.weight_projection import build_weight_projection
 
 router = Router()
 
@@ -117,3 +119,10 @@ def remove_weigh_in(request: HttpRequest, weigh_in_id: int):
     weigh_in = get_object_or_404(WeighIn, id=weigh_in_id, owner=request.auth)
     delete_weigh_in(weigh_in)
     return JsonResponse({"message": "El pesaje se eliminó."})
+
+
+@router.get("/progress/weight-projection")
+def get_weight_projection(request: HttpRequest):
+    profile = get_object_or_404(Profile, user=request.auth)
+    weigh_ins = WeighIn.objects.filter(owner=request.auth)
+    return build_weight_projection(request.auth, profile, weigh_ins)

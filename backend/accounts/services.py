@@ -53,7 +53,7 @@ def calculate_profile_targets(profile):
     bmr = Decimal("10") * weight + Decimal("6.25") * height - Decimal("5") * age
     bmr += sex_constant
     tdee = bmr * ACTIVITY_FACTORS[profile.work_activity_level]
-    calorie_goal = max(tdee - Decimal("1100"), Decimal("1500"))
+    calorie_goal = max(tdee - Decimal("1100"), Decimal("1500"), bmr)
     protein_goal = Decimal("2.0") * weight
     fat_goal = calorie_goal * Decimal("0.25") / Decimal("9")
     carbohydrate_goal = max(

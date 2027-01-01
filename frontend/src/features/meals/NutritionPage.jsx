@@ -32,6 +32,7 @@ export function NutritionPage() {
   const [isFormOpen, setIsFormOpen] = useState(true)
   const [editingMeal, setEditingMeal] = useState(null)
   const [error, setError] = useState('')
+  const [dailySummary, setDailySummary] = useState(null)
 
   const loadMeals = useCallback(async () => {
     setIsLoading(true)
@@ -50,6 +51,12 @@ export function NutritionPage() {
     const timer = window.setTimeout(loadMeals, 0)
     return () => window.clearTimeout(timer)
   }, [loadMeals])
+
+  useEffect(() => {
+    api.get('/dashboard/daily', { params: { date } })
+      .then(({ data }) => setDailySummary(data))
+      .catch(() => setDailySummary(null))
+  }, [date])
 
   async function handleSaved(meal) {
     setEditingMeal(null)
@@ -75,6 +82,20 @@ export function NutritionPage() {
           <input type="date" aria-label="Fecha de comidas" value={date} onChange={(event) => setDate(event.target.value)} />
         </label>
       </header>
+
+      {dailySummary && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-100 bg-white px-4 py-3" data-testid="nutrition-calorie-mode">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-stone-500">Balance de comida</p>
+            <p className="mt-1 text-sm font-semibold text-stone-900">{new Intl.NumberFormat('es-PE').format(dailySummary.remaining_kcal)} kcal restantes</p>
+          </div>
+          <span className="rounded-full border border-stone-200 px-3 py-1.5 text-xs text-stone-600">
+            {dailySummary.exercise_calorie_mode === 'FIXED'
+              ? `Gasto activo ${new Intl.NumberFormat('es-PE').format(dailySummary.exercise_burned_kcal)} kcal · meta fija`
+              : `Meta ${new Intl.NumberFormat('es-PE').format(dailySummary.effective_calorie_goal)} kcal · +${new Intl.NumberFormat('es-PE').format(dailySummary.exercise_bonus_kcal)} ejercicio`}
+          </span>
+        </div>
+      )}
 
       {error && <p role="alert" className="module-alert">{error}</p>}
       <div className="module-columns nutrition-columns">

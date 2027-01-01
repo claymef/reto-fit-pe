@@ -36,6 +36,7 @@ function initialValues(profile) {
     gym_days_per_week: profile?.gym_days_per_week ?? '',
     allergies_restrictions: profile?.allergies_restrictions || '',
     routine_notes: profile?.routine_notes || '',
+    exercise_calorie_mode: profile?.exercise_calorie_mode || 'FIXED',
   }
 }
 
@@ -151,6 +152,24 @@ export function ProfileForm({ profile }) {
             </div>
           </div>
           <form onSubmit={handleSubmit}>
+            <div className="mb-5 rounded-2xl border border-stone-100 bg-stone-50 p-4">
+              <label className="block text-sm font-medium text-stone-700" htmlFor="exercise-calorie-mode">
+                Calorías de ejercicio en meta diaria
+              </label>
+              <select
+                id="exercise-calorie-mode"
+                className="mt-2 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-3 text-sm text-stone-800 outline-none transition focus-accent"
+                value={values.exercise_calorie_mode}
+                onChange={(event) => updateValue('exercise_calorie_mode', event.target.value)}
+              >
+                <option value="FIXED">Meta fija — 0% (Recomendado para déficit y recomposición)</option>
+                <option value="HALF">Conservador — 50%</option>
+                <option value="FULL">Dinámico — 100%</option>
+              </select>
+              <p className="mt-2 text-xs leading-5 text-stone-500">
+                Fija mantiene tu presupuesto de comida sin sumar el ejercicio. 50% o 100% elevan temporalmente la meta efectiva.
+              </p>
+            </div>
             <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
               {fields.map((field) => <ProfileField key={field.name} field={field} value={values[field.name]} onChange={updateValue} />)}
             </div>
